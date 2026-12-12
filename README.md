@@ -16,15 +16,48 @@ French version: [README.fr.md](README.fr.md).
 
 ## Install
 
+The package is not published on PyPI yet. Install it from GitHub.
+
+You do not need Python on the machine: [uv](https://docs.astral.sh/uv/) downloads its own managed Python.
+
+### Linux and macOS
+
 ```bash
-uv tool install harness-for-vtom
-# or
-pipx install harness-for-vtom
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
+hfv --help
 ```
+
+### Windows (PowerShell)
+
+No administrator rights are necessary.
+
+1. Install uv:
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+2. Close PowerShell and open a new window.
+3. Install the harness:
+   ```powershell
+   uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
+   ```
+4. If `hfv` is not found, run `uv tool update-shell`, then open a new window.
+5. Check the installation: `hfv --help`.
+
+Behind a corporate proxy, set `HTTPS_PROXY` before step 3. If the proxy replaces TLS certificates, add `--native-tls` to the command.
+
+### Update and uninstall
+
+```bash
+uv tool upgrade harness-for-vtom
+uv tool uninstall harness-for-vtom
+```
+
+With pipx and an existing Python 3.11+: `pipx install git+https://github.com/SebastienDelecolle/HarnessForVTOM@main`.
 
 ## Configure
 
-1. Copy `config.example.yaml` to `hfv.yaml`.
+1. Copy `config.example.yaml` to `hfv.yaml` (current folder), or to `%APPDATA%\harness-for-vtom\config.yaml` on Windows, or to `~/.config/harness-for-vtom/config.yaml` on Linux and macOS.
 2. Set the LLM model and the MCP servers.
 3. Export the secrets as environment variables. The config file holds only variable **names**.
 
@@ -33,6 +66,16 @@ export HFV_LLM_API_KEY=...
 export HFV_VTOM_TEST_AUTH="Bearer ..."
 hfv check
 ```
+
+On Windows (PowerShell):
+
+```powershell
+$env:HFV_LLM_API_KEY = "..."
+$env:HFV_VTOM_TEST_AUTH = "Bearer ..."
+hfv check
+```
+
+To keep a variable across sessions, use `setx NAME "value"`, then open a new window.
 
 ## Use
 

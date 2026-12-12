@@ -14,16 +14,59 @@ Agent IA en ligne de commande pour les exploitants VTOM. Compatible avec tout LL
 
 ## Installation
 
+Le paquet n'est pas encore publié sur PyPI. Installe-le depuis GitHub.
+
+Python n'est pas nécessaire sur le poste : [uv](https://docs.astral.sh/uv/) télécharge son propre Python géré.
+
+### Linux et macOS
+
 ```bash
-uv tool install harness-for-vtom
+curl -LsSf https://astral.sh/uv/install.sh | sh
+uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
+hfv --help
+```
+
+### Windows (PowerShell)
+
+Aucun droit administrateur n'est nécessaire.
+
+1. Installe uv :
+   ```powershell
+   powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+   ```
+2. Ferme PowerShell, puis ouvre une nouvelle fenêtre.
+3. Installe le harnais :
+   ```powershell
+   uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
+   ```
+4. Si `hfv` est introuvable, exécute `uv tool update-shell`, puis ouvre une nouvelle fenêtre.
+5. Vérifie l'installation : `hfv --help`.
+
+Derrière un proxy d'entreprise, définis `HTTPS_PROXY` avant l'étape 3. Si le proxy remplace les certificats TLS, ajoute `--native-tls` à la commande.
+
+### Mise à jour et désinstallation
+
+```bash
+uv tool upgrade harness-for-vtom
+uv tool uninstall harness-for-vtom
 ```
 
 ## Configuration
 
-1. Copie `config.example.yaml` vers `hfv.yaml`.
+1. Copie `config.example.yaml` vers `hfv.yaml` (dossier courant), ou vers `%APPDATA%\harness-for-vtom\config.yaml` sous Windows, ou vers `~/.config/harness-for-vtom/config.yaml` sous Linux et macOS.
 2. Définis le modèle LLM et les serveurs MCP.
 3. Exporte les secrets en variables d'environnement. Le fichier contient seulement leurs **noms**.
 4. Exécute `hfv check`.
+
+Sous Windows (PowerShell) :
+
+```powershell
+$env:HFV_LLM_API_KEY = "..."
+$env:HFV_VTOM_TEST_AUTH = "Bearer ..."
+hfv check
+```
+
+Pour garder une variable entre les sessions, utilise `setx NOM "valeur"`, puis ouvre une nouvelle fenêtre.
 
 ## Utilisation
 
