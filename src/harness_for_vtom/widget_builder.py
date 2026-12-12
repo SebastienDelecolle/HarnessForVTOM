@@ -12,9 +12,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .agent import load_system_prompt
-from .config import WidgetConfig, WidgetDetail
+from .config import JobQuery, WidgetConfig, WidgetDetail
 from .dashboard import WidgetError, WidgetResult, detail_widget, parse
 from .errors import HarnessError
+from .job_search import fill, search_widget, shape_log
 from .llm import LLMClient, LLMResponse, mcp_tool_to_openai
 from .masking import Masker
 from .mcp_manager import MCPManager
@@ -31,7 +32,23 @@ SHAPES = {
     "ratio": 'an object {"value": N, "total": M} with two numbers',
     "counters": 'an object {"label": N, ...}: one key per label, one number per key',
     "table": "a list of flat objects, one object per row, with string or number values",
+    "text": "a string with the log text (or a list of lines)",
 }
+TOKENS_NOTE = (
+    "The harness gives the values: write $QUERY, $ENV, $APP or $JOB where the code needs "
+    "a value. Before it runs the code, the harness replaces each token with a JavaScript "
+    "string literal, for example: const q = $QUERY;"
+)
+SEARCH_GOAL = (
+    "Jobs whose name contains the text $QUERY (case-insensitive), over all environments "
+    "and applications. An empty text gives all jobs. One row per job with the keys env "
+    "(environment), app (application), job (job name), status, last (date or time of the "
+    "last run, if the API gives it). At most 200 rows."
+)
+LOG_GOAL = (
+    "The log (output and errors) of the last run of the job $JOB of application $APP in "
+    "environment $ENV. Return the end of the log if it is long."
+)
 
 # Code that calls an operation whose name starts with one of these verbs changes VTOM.
 # Widget code runs without approval, so the harness refuses it before it runs.
@@ -210,19 +227,32 @@ def check_code(code: str) -> str | None:
 
 
 async def run_code(
-    mcp: MCPManager, server_id: str, widget: WidgetConfig, code: str
+    mcp: MCPManager,
+    server_id: str,
+    widget: WidgetConfig,
+    code: str,
+    *,
+    values: dict[str, str] | None = None,
+    text_result: bool = False,
 ) -> tuple[WidgetResult, str]:
     """Run the code once. Return the widget result and the raw text of the tool."""
     candidate = widget.model_copy(
         update={"tool": EXECUTE_TOOL, "arguments": {"code": code}, "path": None}
     )
     result = WidgetResult(widget.id, widget.title, widget.kind, ok=False, ask=widget.ask)
-    is_error, text = await mcp.call_tool(EXECUTE_TOOL, {"code": code}, server_id=server_id)
+    arguments = fill({"code": code}, values or {})
+    is_error, text = await mcp.call_tool(EXECUTE_TOOL, arguments, server_id=server_id)
     if is_error:
         result.error = text[:300] or "tool error"
         return result, text
     try:
-        result.data = parse(candidate, text)
+        if text_result:
+            log = shape_log(text, None)
+            result.data = (
+                log if len(log) <= RESULT_PREVIEW_CHARS else "…" + log[-RESULT_PREVIEW_CHARS:]
+            )
+        else:
+            result.data = parse(candidate, text)
         result.ok = True
     except WidgetError as exc:
         result.error = str(exc)
@@ -273,16 +303,29 @@ class WidgetBuilder:
         response = await self._complete(result, messages, [])
         return extract_code(self._masker.unmask(response.text or ""))
 
-    async def build(self, widget: WidgetConfig, goal: str | None = None) -> BuildResult:
-        """Write, run and fix the query of a widget. Raise LLMError if the LLM fails."""
+    async def build(
+        self,
+        widget: WidgetConfig,
+        goal: str | None = None,
+        *,
+        values: dict[str, str] | None = None,
+        text_result: bool = False,
+    ) -> BuildResult:
+        """Write, run and fix the query of a widget. Raise LLMError if the LLM fails.
+
+        values: sample values of the $ tokens, for the test runs. text_result: the
+        query returns a text (a job log), not widget data."""
+        expected = SHAPES["text" if text_result else widget.kind]
         system = load_system_prompt("widget.md").replace(
             "{execute_description}", self._masker.mask(self._execute_description)
         )
         task = (
             f"Widget: {widget.title!r}, kind {widget.kind}.\n"
             f"Task: {goal or goal_for(widget)}\n"
-            f"Return {SHAPES[widget.kind]}."
+            f"Return {expected}."
         )
+        if values is not None:
+            task += "\n" + TOKENS_NOTE
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system},
             {"role": "user", "content": task},
@@ -300,7 +343,14 @@ class WidgetBuilder:
                     f"The harness refused to run the code: {refused}. Use read operations only."
                 )
             else:
-                run, raw = await run_code(self._mcp, self._server_id, widget, code)
+                run, raw = await run_code(
+                    self._mcp,
+                    self._server_id,
+                    widget,
+                    code,
+                    values=values,
+                    text_result=text_result,
+                )
                 result.code, result.preview = code, run.to_dict()
                 if run.ok:
                     result.ok, result.error = True, None
@@ -309,7 +359,7 @@ class WidgetBuilder:
                 feedback = (
                     f"The code ran and failed: {self._masker.mask(run.error or '')}\n"
                     f"Raw result (start):\n{self._masker.mask(raw[:RESULT_PREVIEW_CHARS])}\n"
-                    f"Fix the code. It must return {SHAPES[widget.kind]}."
+                    f"Fix the code. It must return {expected}."
                 )
             messages.append({"role": "user", "content": feedback})
         return result
@@ -320,6 +370,18 @@ async def build_detail(builder: WidgetBuilder, widget: WidgetConfig) -> BuildRes
     if widget.detail is None:
         widget = widget.model_copy(update={"detail": WidgetDetail(arguments={"code": ""})})
     return await builder.build(detail_widget(widget), detail_goal_for(widget))
+
+
+async def build_search(builder: WidgetBuilder, query: JobQuery, sample: str) -> BuildResult:
+    """Write the job search query. sample: the text of the test runs."""
+    return await builder.build(search_widget(query), SEARCH_GOAL, values={"query": sample})
+
+
+async def build_log(builder: WidgetBuilder, job: dict[str, str]) -> BuildResult:
+    """Write the job log query. job: env, app and job of a real job, for the test runs."""
+    widget = WidgetConfig(id="job_log", title="Job log", kind="table", tool=EXECUTE_TOOL)
+    values = {k: job.get(k, "") for k in ("env", "app", "job")}
+    return await builder.build(widget, LOG_GOAL, values=values, text_result=True)
 
 
 def describe(result: BuildResult) -> str:

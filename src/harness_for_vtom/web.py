@@ -25,12 +25,14 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import alerts, dashboard, diagnosis, secret_store, trends, widget_builder
+from . import alerts, dashboard, diagnosis, job_search, secret_store, trends, widget_builder
 from .agent import Session
 from .audit import AuditLog
 from .config import (
     HarnessConfig,
+    JobQuery,
     LLMConfig,
+    MCPServerConfig,
     WidgetConfig,
     dump_config,
     load_yaml,
@@ -176,6 +178,17 @@ class WebState:
             "loading": self.dashboard_loading,
             "refresh_s": self._refresh_s(),
             "alerts": self.alerts,
+            "job_search": self._job_queries(),
+        }
+
+    def _job_queries(self) -> dict[str, bool]:
+        """Which job queries the dashboard server has (SPEC §10.11)."""
+        if self.session is None or self.dashboard_server not in self.session.mcp.servers:
+            return {"search": False, "log": False}
+        cfg = self.session.mcp.servers[self.dashboard_server].config
+        return {
+            "search": not job_search.empty(cfg.job_search),
+            "log": not job_search.empty(cfg.job_log),
         }
 
     def start_dashboard(self) -> None:
@@ -844,6 +857,127 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         )
         return JSONResponse(result.to_dict())
 
+    def active_server() -> tuple[MCPManager, MCPServerConfig] | Response:
+        try:
+            mcp = state.live.mcp
+            return mcp, mcp.active.config
+        except SetupRequiredError:
+            return JSONResponse({"error": state.messages("web_setup")}, status_code=409)
+        except NoServerError:
+            return JSONResponse({"error": state.messages("web_no_server")}, status_code=409)
+
+    async def jobs_search(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        found = active_server()
+        if isinstance(found, Response):
+            return found
+        mcp, server = found
+        if job_search.empty(server.job_search):
+            return JSONResponse({"error": "no job search query"}, status_code=404)
+        result = await job_search.run_search(
+            mcp, server.id, server.job_search, str(data.get("query", ""))
+        )
+        return JSONResponse(result.to_dict())
+
+    def job_of(data: dict[str, Any]) -> dict[str, str]:
+        return {k: str(data.get(k) or "") for k in ("env", "app", "job")}
+
+    async def jobs_log(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        found = active_server()
+        if isinstance(found, Response):
+            return found
+        mcp, server = found
+        if job_search.empty(server.job_log):
+            return JSONResponse({"error": "no job log query"}, status_code=404)
+        job = job_of(data)
+        if not job["job"]:
+            return JSONResponse({"error": "job is required"}, status_code=400)
+        return JSONResponse(await job_search.run_log(mcp, server.id, server.job_log, job))
+
+    def server_of(config: HarnessConfig) -> MCPServerConfig:
+        return config.mcp_servers[0]  # probe() keeps only the tested server
+
+    async def sample_job(
+        mcp: MCPManager, server: MCPServerConfig, data: dict[str, Any]
+    ) -> dict[str, str]:
+        """The job given by the page, else the first job found with the test text."""
+        job = job_of(data)
+        if job["job"]:
+            return job
+        found = await job_search.run_search(
+            mcp, server.id, server.job_search, str(data.get("query", ""))
+        )
+        rows = found.data["rows"] if found.ok else []
+        if not rows:
+            raise HarnessError(state.messages("set_js_need_job"))
+        return {k: str(rows[0].get(k, "")) for k in ("env", "app", "job")}
+
+    async def jobs_test(request: Request) -> Response:
+        """Test the job search or job log query of the configuration sent by the page."""
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        try:
+            async with probe(data) as (config, mcp, server_id):
+                server = server_of(config)
+                if data.get("part") == "log":
+                    job = await sample_job(mcp, server, data)
+                    log = await job_search.run_log(mcp, server_id, server.job_log, job)
+                    return JSONResponse({**log, "job": job})
+                result = await job_search.run_search(
+                    mcp, server_id, server.job_search, str(data.get("query", ""))
+                )
+        except HarnessError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)})
+        return JSONResponse(result.to_dict())
+
+    async def jobs_build(request: Request) -> Response:
+        """Write the job search or job log query with the assistant."""
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        part = "log" if data.get("part") == "log" else "search"
+        sample = str(data.get("query", ""))
+        try:
+            async with probe(data) as (config, mcp, server_id):
+                server = server_of(config)
+                builder = widget_builder.WidgetBuilder(
+                    LLMClient(config.llm), mcp, server_id, Masker.from_config(config.masking)
+                )
+                if part == "search":
+                    result = await widget_builder.build_search(
+                        builder, server.job_search or JobQuery(), sample
+                    )
+                else:
+                    # A real job for the test runs.
+                    result = await widget_builder.build_log(
+                        builder, await sample_job(mcp, server, data)
+                    )
+        except HarnessError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)})
+        AuditLog(config.audit, model=config.llm.model).write(
+            "widget_build",
+            server_id=server.id,
+            server_mode=server.mode.value,
+            widget="job_" + part,
+            part="main",
+            ok=result.ok,
+            attempts=result.attempts,
+            error=result.error,
+            code=result.code,
+            cost_usd=result.cost_usd,
+        )
+        return JSONResponse(result.to_dict())
+
     async def secret_status_post(request: Request) -> Response:
         refused = guard(request)
         if refused is not None:
@@ -951,6 +1085,10 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             Route("/api/test/server", test_server, methods=["POST"]),
             Route("/api/widget/test", widget_test, methods=["POST"]),
             Route("/api/widget/build", widget_build, methods=["POST"]),
+            Route("/api/jobs/search", jobs_search, methods=["POST"]),
+            Route("/api/jobs/log", jobs_log, methods=["POST"]),
+            Route("/api/jobs/test", jobs_test, methods=["POST"]),
+            Route("/api/jobs/build", jobs_build, methods=["POST"]),
         ]
     )
 

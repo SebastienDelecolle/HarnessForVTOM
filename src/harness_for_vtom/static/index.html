@@ -306,6 +306,17 @@
   .sheet .body .tbl { margin: 0; border-top: 0; max-height: none; overflow: visible; }
   .sheet .foot { padding: 10px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
   .sheet .loading { padding: 24px 18px; }
+  .sheet .foot .row { display: flex; gap: 10px; align-items: center; }
+  .sheet .foot .analyse { margin: 0; }
+  .jobsearch { position: relative; display: flex; align-items: center; }
+  .jobsearch svg { position: absolute; left: 10px; width: 14px; height: 14px; color: var(--muted); pointer-events: none; }
+  .jobsearch input { width: 220px; height: 32px; padding: 0 10px 0 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+  .jobsearch input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  @container (max-width: 560px) { .jobsearch { order: 5; flex-basis: 100%; } .jobsearch input { width: 100%; } }
+  pre.log { margin: 0; padding: 14px 18px; font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+  pre.log .bad { color: var(--bad); font-weight: 600; }
+  .acts { display: flex; gap: 6px; justify-content: flex-end; }
+  .acts .analyse { margin: 0; }
 
   /* Chat */
   .chat-head { display: flex; align-items: center; gap: 6px; padding: 12px 14px 10px 18px; border-bottom: 1px solid var(--line); }
@@ -456,6 +467,10 @@
       <h1 id="dash-title">Dashboard</h1>
       <span class="updated" id="dash-updated"></span>
       <span class="spacer"></span>
+      <form id="jobsearch" class="jobsearch" role="search" hidden>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
+        <input id="jobsearch-q" type="search" autocomplete="off" maxlength="100">
+      </form>
       <button id="refresh" class="btn quiet" type="button">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 8A5.5 5.5 0 1 1 11.8 4"/><path d="M12 1.5V4.5H9"/></svg>
         <span id="refresh-label">Refresh</span>
@@ -778,7 +793,13 @@ function jobList(w, rows, columns) {
       if (["job", "env", "app", statusCol, timeCol].includes(c) || !row[c]) continue;
       meta.appendChild(el("span", "", `${c}: ${row[c]}`));
     }
-    if (row.job && (lvl === "lvl-bad" || /err|échec|echec|fail/i.test(w.id + " " + w.title))) meta.appendChild(analyseButton(row));
+    const inError = lvl === "lvl-bad" || /err|échec|echec|fail/i.test(w.id + " " + w.title);
+    if (row.job && hasLog()) meta.appendChild(logButton(row));
+    if (row.job && inError) {
+      const b = analyseButton(row);
+      if (hasLog()) b.style.marginLeft = "0";  // next to the log button
+      meta.appendChild(b);
+    }
     li.appendChild(meta);
     if (w.ask) clickable(li, () => askChat(fmt(w.ask, row)));
     list.appendChild(li);
@@ -790,7 +811,8 @@ function table(columns, rows, ask) {
   for (const col of columns) head.appendChild(el("th", "", col));
   const statusCol = columns.find((c) => STATUS_COLS.test(c));
   const canAnalyse = columns.includes("job") && statusCol;
-  if (canAnalyse) head.appendChild(el("th"));
+  const canLog = columns.includes("job") && hasLog();
+  if (canAnalyse || canLog) head.appendChild(el("th"));
   thead.appendChild(head); t.appendChild(thead);
   const tbody = el("tbody");
   for (const row of rows) {
@@ -803,9 +825,11 @@ function table(columns, rows, ask) {
       else { td.className = "num"; td.textContent = value; }
       tr.appendChild(td);
     }
-    if (canAnalyse) {
-      const td = el("td");
-      if (row.job && level(row[statusCol] || "") === "lvl-bad") td.appendChild(analyseButton(row));
+    if (canAnalyse || canLog) {
+      const td = el("td"), acts = el("div", "acts");
+      if (canLog && row.job) acts.appendChild(logButton(row));
+      if (canAnalyse && row.job && level(row[statusCol] || "") === "lvl-bad") acts.appendChild(analyseButton(row));
+      td.appendChild(acts);
       tr.appendChild(td);
     }
     if (ask) clickable(tr, () => { closeSheet(); askChat(fmt(ask, row)); });
@@ -1038,11 +1062,13 @@ $("alerts-notify").onchange = async (e) => {
 };
 
 // -- detail sheet -------------------------------------------------------------------
-let sheetRows = [], sheetData = null, sheetOpener = null;
+let sheetRows = [], sheetData = null, sheetOpener = null, sheetBack = null;
 function closeSheet() {
   $("sheet-back").classList.remove("open");
+  sheetBack = null;
   if (sheetOpener) { sheetOpener.focus?.(); sheetOpener = null; }
 }
+function hasLog() { return !!(dash && dash.job_search && dash.job_search.log); }
 function drawSheet() {
   const body = $("sheet-body");
   body.textContent = "";
@@ -1057,12 +1083,14 @@ function drawSheet() {
   }
   body.appendChild(table(sheetData.columns, rows, sheetData.ask));
 }
-async function showSheet(w, label) {
-  sheetOpener = document.activeElement;
-  sheetData = null; sheetRows = [];
-  $("sheet-title").textContent = w.title;
+// Open the sheet on a list. load() returns the api() answer of a widget result.
+async function openList(title, label, load) {
+  if (!$("sheet-back").classList.contains("open")) sheetOpener = document.activeElement;
+  sheetData = null; sheetRows = []; sheetBack = null;
+  $("sheet-title").textContent = title;
   $("sheet-label").hidden = label == null;
   $("sheet-label").textContent = label ?? "";
+  $("sheet-filter").parentNode.hidden = false;
   $("sheet-filter").value = ""; $("sheet-filter").placeholder = L.dash_detail_filter;
   $("sheet-count").textContent = ""; $("sheet-foot").textContent = "";
   const body = $("sheet-body");
@@ -1070,7 +1098,7 @@ async function showSheet(w, label) {
   const sk = el("div", "loading"); sk.appendChild(el("div", "skeleton")); body.appendChild(sk);
   $("sheet-back").classList.add("open");
   $("sheet-close").focus();
-  const r = await api("/api/dashboard/detail", {widget: w.id, label});
+  const r = await load();
   if (!$("sheet-back").classList.contains("open")) return;
   if (!r.ok || !r.data.ok) {
     body.textContent = "";
@@ -1083,11 +1111,87 @@ async function showSheet(w, label) {
   drawSheet();
   $("sheet-filter").focus();
 }
+function showSheet(w, label) {
+  return openList(w.title, label, () => api("/api/dashboard/detail", {widget: w.id, label}));
+}
+function searchJobs(query) {
+  return openList(fmt(L.dash_search_title, {query}), null, () => api("/api/jobs/search", {query}));
+}
+const ERROR_LINE = /error|erreur|fail|échec|echec|exception|fatal|abort|denied|refus|not found|introuvable|exit code [1-9]|code retour [1-9]/i;
+async function showLog(row) {
+  const open = $("sheet-back").classList.contains("open");
+  if (!open) sheetOpener = document.activeElement;
+  // Back to the list: keep what the sheet shows now.
+  const back = open && sheetData ? {title: $("sheet-title").textContent, label: $("sheet-label").hidden ? null : $("sheet-label").textContent,
+    data: sheetData, rows: sheetRows, filter: $("sheet-filter").value, foot: $("sheet-foot").textContent} : null;
+  sheetData = null;
+  $("sheet-title").textContent = fmt(L.dash_log_title, {job: row.job});
+  const where = [row.env, row.app].filter(Boolean).join(" / ");
+  $("sheet-label").hidden = !where; $("sheet-label").textContent = where;
+  $("sheet-filter").parentNode.hidden = true;
+  $("sheet-count").textContent = "";
+  const body = $("sheet-body"), foot = $("sheet-foot");
+  body.textContent = ""; foot.textContent = "";
+  const sk = el("div", "loading"); sk.appendChild(el("div", "skeleton")); body.appendChild(sk);
+  $("sheet-back").classList.add("open");
+  $("sheet-close").focus();
+  const actions = el("div", "row");
+  if (back) {
+    const b = el("button", "btn quiet", "‹ " + L.dash_log_back); b.type = "button";
+    b.onclick = () => {
+      $("sheet-title").textContent = back.title;
+      $("sheet-label").hidden = back.label == null; $("sheet-label").textContent = back.label ?? "";
+      $("sheet-filter").parentNode.hidden = false; $("sheet-filter").value = back.filter;
+      sheetData = back.data; sheetRows = back.rows; foot.textContent = back.foot;
+      drawSheet();
+    };
+    actions.appendChild(b);
+  }
+  actions.append(el("span", "spacer"), analyseButton(row));
+  foot.appendChild(actions);
+  sheetBack = back;
+  const r = await api("/api/jobs/log", {env: row.env || "", app: row.app || "", job: row.job});
+  if (!$("sheet-back").classList.contains("open") || sheetBack !== back) return;
+  body.textContent = "";
+  if (!r.ok || !r.data.ok) {
+    const e = el("div", "err-text"); e.style.padding = "18px"; e.textContent = r.data.error || r.error;
+    body.appendChild(e); return;
+  }
+  const lines = r.data.text.split("\n");
+  $("sheet-count").textContent = num(lines.length);
+  const pre = el("pre", "log");
+  for (const line of lines) {
+    pre.appendChild(ERROR_LINE.test(line) ? el("span", "bad", line) : document.createTextNode(line));
+    pre.appendChild(document.createTextNode("\n"));
+  }
+  body.appendChild(pre);
+  body.scrollTop = body.scrollHeight;  // the end of the log first
+}
+const DOC = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.5h5.5L12.5 4.5V14.5H4z"/><path d="M6 7.5h4.5M6 10h4.5"/></svg>';
+function logButton(row) {
+  const b = el("button", "analyse");
+  b.type = "button"; b.title = L.dash_log_help;
+  b.innerHTML = DOC;  // static icon
+  b.appendChild(document.createTextNode(L.dash_log));
+  b.addEventListener("click", (e) => { e.stopPropagation(); toggleAlerts(false); showLog(row); });
+  b.addEventListener("keydown", (e) => e.stopPropagation());
+  return b;
+}
+$("jobsearch").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = $("jobsearch-q").value.trim();
+  if (q) searchJobs(q);
+});
 $("sheet-filter").addEventListener("input", drawSheet);
 $("sheet-close").onclick = closeSheet;
 $("sheet-back").addEventListener("click", (e) => { if (e.target === $("sheet-back")) closeSheet(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("sheet-back").classList.contains("open")) closeSheet(); });
 
+function renderSearch() {
+  $("jobsearch").hidden = !(dash && dash.job_search && dash.job_search.search);
+  $("jobsearch-q").placeholder = L.dash_search || "";
+  $("jobsearch-q").setAttribute("aria-label", L.dash_search || "");
+}
 function renderDash() {
   const strip = $("servers");
   strip.textContent = "";
@@ -1153,7 +1257,7 @@ function handle(ev) {
   switch (ev.type) {
     case "hello": L = ev.labels; applyLabels(ev.language); log.textContent = ""; thinking = null; break;
     case "state": renderState(ev); break;
-    case "dashboard": dash = ev; alertList = ev.alerts || alertList; renderAlerts(); renderDash(); break;
+    case "dashboard": dash = ev; alertList = ev.alerts || alertList; renderAlerts(); renderDash(); renderSearch(); break;
     case "alert": onAlert(ev); break;
     case "reload": location.reload(); break;
     case "clear": log.textContent = ""; thinking = null; setBusy(busy); break;
@@ -1538,15 +1642,24 @@ async function addPresets(srv, button) {
   button.disabled = true;
   let ok = 0;
   for (const [i, w] of added.entries()) {
-    status(fmt(L.set_presets_running, {index: i + 1, total: added.length, title: w.title}));
+    status(fmt(L.set_presets_running, {index: i + 1, total: added.length + ["search", "log"].filter((p) => !jobCode(srv, p).trim()).length, title: w.title}));
     const d = await buildWidget(srv, w);
     if (d.ok) ok++;
     else if (!d.attempts) {  // server, secret or LLM problem: the next widgets would fail too
       button.disabled = false; status(d.error || "", "bad"); return;
     }
   }
+  // Then the job search and the job log queries, if they are empty.
+  const parts = ["search", "log"].filter((part) => !jobCode(srv, part).trim());
+  const total = added.length + parts.length;
+  for (const [i, part] of parts.entries()) {
+    if (part === "log" && !jobCode(srv, "search").trim()) break;  // the log test needs a job
+    status(fmt(L.set_presets_running, {index: added.length + i + 1, total, title: part === "search" ? L.set_js_search : L.set_js_log}));
+    const d = await buildJobQuery(srv, part);
+    if (d.ok) ok++;
+  }
   button.disabled = false;
-  status(fmt(L.set_presets_done, {ok, total: added.length}), ok === added.length ? "good" : "bad");
+  status(fmt(L.set_presets_done, {ok, total}), ok === total ? "good" : "bad");
 }
 
 function tabDashboard(c) {
@@ -1649,7 +1762,90 @@ function tabDashboard(c) {
       widgetUI.set(w, {ta: codeOnly ? ta : null, detailTa, res, buttons: codeOnly ? [build, test] : [test]});
       box.appendChild(sub);
     });
+    jobSearchBlock(box, srv);
   }
+}
+
+// -- job search and job log queries (one block per server) -------------------------------
+const jobUI = new Map();  // server id -> {search: {ta, res, buttons}, log: {...}, sample}
+const JOB_KEY = {search: "job_search", log: "job_log"};
+function jobQuery(srv, part) {
+  const key = JOB_KEY[part];
+  if (!srv[key]) srv[key] = {tool: "vtom_execute", arguments: {code: ""}, path: null};
+  return srv[key];
+}
+function jobCode(srv, part) { return String(((srv[JOB_KEY[part]] || {}).arguments || {}).code || ""); }
+function jobResult(srv, part, ok, message) {
+  const ui = (jobUI.get(srv.id) || {})[part];
+  if (!ui) return;
+  ui.res.className = "result " + (ok === null ? "" : ok ? "ok" : "bad");
+  ui.res.textContent = message;
+}
+function jobLock(srv, locked) {
+  const ui = jobUI.get(srv.id) || {};
+  for (const part of ["search", "log"]) for (const b of (ui[part] || {}).buttons || []) b.disabled = locked;
+}
+function jobSummary(part, d) {
+  if (part === "log") return fmt(L.set_js_log_ok, {job: (d.job || {}).job || "?", lines: String(d.text || d.data || "").split("\n").length});
+  return summary("table", d.data);
+}
+async function testJobQuery(srv, part) {
+  if (!jobCode(srv, part).trim()) { jobResult(srv, part, false, L.set_w_empty); return false; }
+  jobResult(srv, part, null, L.set_testing); jobLock(srv, true);
+  const sample = (jobUI.get(srv.id) || {}).sample || "";
+  const r = await api("/api/jobs/test", {config: cfg, server_id: srv.id, part, query: sample});
+  jobLock(srv, false);
+  const d = r.data;
+  if (d.ok) jobResult(srv, part, true, fmt(L.set_w_test_ok, {summary: jobSummary(part, d)}));
+  else jobResult(srv, part, false, d.error || r.error);
+  return !!d.ok;
+}
+async function buildJobQuery(srv, part) {
+  jobResult(srv, part, null, L.set_w_building); jobLock(srv, true);
+  const sample = (jobUI.get(srv.id) || {}).sample || "";
+  const r = await api("/api/jobs/build", {config: cfg, server_id: srv.id, part, query: sample});
+  jobLock(srv, false);
+  const d = r.data;
+  if (d.code) {
+    jobQuery(srv, part).arguments = {code: d.code}; touch();
+    const ui = (jobUI.get(srv.id) || {})[part];
+    if (ui) ui.ta.value = d.code;
+  }
+  if (d.ok) {
+    const data = d.preview.data;
+    const shown = part === "log" ? fmt(L.set_w_rows, {count: String(data).split("\n").length}) : summary("table", data);
+    jobResult(srv, part, true, fmt(L.set_w_build_ok, {attempts: d.attempts, summary: shown}));
+  } else {
+    jobResult(srv, part, false, d.attempts ? fmt(L.set_w_build_fail, {attempts: d.attempts, error: d.error}) : (d.error || r.error));
+  }
+  return d;
+}
+function jobSearchBlock(box, srv) {
+  const sub = el("div", "sub");
+  sub.appendChild(el("b", "", L.set_js_title));
+  sub.appendChild(el("p", "hint", L.set_js_help));
+  const ui = jobUI.get(srv.id) || {sample: ""};
+  jobUI.set(srv.id, ui);
+  const g = fields(sub);
+  const sample = el("input"); sample.type = "text"; sample.value = ui.sample; sample.maxLength = 100;
+  sample.oninput = () => { ui.sample = sample.value; };
+  field(g, L.set_js_sample, sample);
+  for (const part of ["search", "log"]) {
+    const ta = el("textarea"); ta.spellcheck = false; ta.rows = 5;
+    ta.value = jobCode(srv, part);
+    ta.oninput = () => { jobQuery(srv, part).arguments = {code: ta.value}; touch(); };
+    field(g, part === "search" ? L.set_js_search : L.set_js_log, ta, null, true);
+    const row = el("div", "field full");
+    const line = el("div", "row"); line.style.alignItems = "center";
+    const build = btn(L.set_w_build, () => buildJobQuery(srv, part));
+    const test = btn(L.set_js_test, () => testJobQuery(srv, part));
+    const res = el("span", "result");
+    line.append(build, test, res);
+    row.appendChild(line);
+    g.appendChild(row);
+    ui[part] = {ta, res, buttons: [build, test]};
+  }
+  box.appendChild(sub);
 }
 
 function tabSafety(c) {

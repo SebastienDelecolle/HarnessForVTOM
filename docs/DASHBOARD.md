@@ -58,6 +58,28 @@ Each widget shows a curve of the last 24 hours.
 - `counters` widgets draw the statuses to watch, not the finished jobs.
 - The history is in `trends.json`, in the folder of the audit log. Delete the file to clear it.
 
+## Job search
+
+Type a part of a job name in **Search a job** and press **Enter**. The results open in a list. **Log** shows the log of the last run of a job. The error lines are in red.
+
+Write the two queries in **Settings > Dashboard > Job search**, or click **Write with the assistant**. In the code, write `$QUERY`, `$ENV`, `$APP` and `$JOB` where a value goes:
+
+```yaml
+job_search:
+  arguments:
+    code: |
+      const jobs = await vtom.listJobs();          // use the names of your API
+      const q = $QUERY.toLowerCase();
+      return jobs.filter(j => j.name.toLowerCase().includes(q))
+                 .map(j => ({env: j.environment, app: j.application, job: j.name, status: j.status}));
+job_log:
+  arguments:
+    code: |
+      return await vtom.getJobLog($ENV, $APP, $JOB);  // use the names of your API
+```
+
+The harness puts each value in the code as a JavaScript string. The search field shows only when `job_search` is set.
+
 ## Detail on click
 
 A click on **Engines ON**, **Agents OK** or **Jobs per status** opens the list of the objects behind the numbers.

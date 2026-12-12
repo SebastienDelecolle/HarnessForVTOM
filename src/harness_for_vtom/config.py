@@ -53,6 +53,18 @@ class WidgetDetail(_Strict):
     max_rows: int = Field(default=500, ge=1, le=2000)
 
 
+class JobQuery(_Strict):
+    """Job search or job log query of a server (SPEC §10.11). It must only read VTOM data.
+
+    In the string arguments, the harness replaces $QUERY, $ENV, $APP and $JOB with the
+    values. In the "code" argument, each value becomes a JavaScript string literal."""
+
+    tool: str = "vtom_execute"
+    arguments: dict[str, Any] = Field(default_factory=lambda: {"code": ""})
+    path: str | None = None
+    """Dotted path to the data inside the JSON result."""
+
+
 class WidgetConfig(_Strict):
     """One dashboard widget (SPEC §10.5). Its query must only read VTOM data."""
 
@@ -94,6 +106,10 @@ class MCPServerConfig(_Strict):
     mode: Mode = Mode.READ_ONLY
     enabled: bool = True
     dashboard: list[WidgetConfig] = Field(default_factory=list)
+    job_search: JobQuery | None = None
+    """Jobs whose name contains $QUERY: rows with env, app, job, status."""
+    job_log: JobQuery | None = None
+    """Log of the last run of the job $JOB of application $APP in environment $ENV."""
 
     @field_validator("id")
     @classmethod

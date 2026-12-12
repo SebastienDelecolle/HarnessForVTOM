@@ -79,6 +79,7 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 | `alerts` | Dashboard alerts (§10.8) | `config`, `i18n` |
 | `diagnosis` | Prepared question to diagnose a job (§10.9) | `agent`, `i18n` |
 | `trends` | Numbers of the widgets over 24 hours, `trends.json` (§10.10) | — |
+| `job_search` | Job search and job log queries (§10.11) | `config`, `dashboard`, `mcp_manager` |
 | `widget_builder` | Recommended widgets and query generation (§10.7) | `dashboard`, `llm`, `masking`, `mcp_manager` |
 
 **Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`. Only `secret_store` imports `keyring`.
@@ -600,6 +601,16 @@ Each widget shows a curve of its numbers over the last 24 hours, under the gauge
 - `counters`: the curve shows the labels that are not "finished" (the finished count grows all day). The hover text shows all labels.
 - A gap of more than 30 minutes (the harness was stopped) breaks the curve.
 - The caption gives the change since the oldest point. Moving the pointer over the curve shows the time and the values of the nearest point.
+
+### 10.11 Job search and job log
+
+Two read queries of a server, in the configuration: `job_search` and `job_log` (`tool`, `arguments`, `path`). No LLM call when they run.
+
+- `job_search` returns the jobs whose name contains `$QUERY`: rows with `env`, `app`, `job`, `status` and `last`, at most 200. `job_log` returns the log of the last run of `$JOB` of `$APP` in `$ENV`: a string, a list of lines, or an object with a `log`, `text`, `content`, `output`, `lines` or `stdout` field. The page receives the last 20 000 characters.
+- In the string arguments, the harness replaces the tokens with the values. In the `code` argument, each value becomes a JavaScript string literal (JSON encoding), so a value cannot change the code.
+- The dashboard shows a search field when `job_search` is set. The results open in the detail sheet. A **Log** button shows on each job row (search results, job lists, detail lists) when `job_log` is set. The log view shows the error lines in red and starts at the end. **Analyse** (§10.9) is in its footer.
+- **Settings > Dashboard > Job search**: **Write with the assistant** and **Test** for each query, with a test text. The log test uses the first job found with the test text. **Add the recommended widgets** also writes the two queries when they are empty. The harness refuses generated code that calls write operations, as for widgets (§10.7).
+- Endpoints: `POST /api/jobs/search {query}`, `POST /api/jobs/log {env, app, job}` on the active server; `POST /api/jobs/test` and `POST /api/jobs/build {config, server_id, part: search|log, query}` on the configuration of the page. A build writes a `widget_build` audit record with `widget` = `job_search` or `job_log`.
 
 ---
 

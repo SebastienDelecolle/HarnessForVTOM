@@ -25,6 +25,11 @@ def vtom_schema(operation: str) -> str:
 @server.tool()
 def vtom_execute(code: str) -> str:
     """Run JavaScript against the VTOM API (fake: recognises two snippets)."""
+    if "searchJobs" in code:  # job search (SPEC §10.11)
+        rows = [{"env": "PROD", "app": "NIGHTLY", "job": j, "status": s} for j, s in _jobs.items()]
+        return json.dumps(rows)
+    if "jobLog" in code:
+        return json.dumps({"log": "start\nERROR: disk full\n" + code})
     if "updateJob" in code:
         _jobs["BACKUP_DB"] = "WAITING"
         return json.dumps({"updated": "BACKUP_DB", "host": "srv-db01.example.com"})
