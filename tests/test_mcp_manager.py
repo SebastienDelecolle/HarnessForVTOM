@@ -14,7 +14,7 @@ from harness_for_vtom.config import parse_config
 from harness_for_vtom.errors import NoServerError
 from harness_for_vtom.mcp_manager import MCPManager, ServerStatus
 
-FAKE_SERVER = str(Path(__file__).with_name("fake_vtom_server.py"))
+FAKE_SERVER = str(Path(__file__).parent / "fixtures" / "fake_vtom_server.py")
 
 
 def _server(server_id: str, **extra: Any) -> dict[str, Any]:

@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 from harness_for_vtom import cli
 from harness_for_vtom.llm import LLMClient, LLMResponse, ToolCall
 
-FAKE_SERVER = str(Path(__file__).with_name("fake_vtom_server.py"))
+FAKE_SERVER = str(Path(__file__).parent / "fixtures" / "fake_vtom_server.py")
 runner = CliRunner()
 
 

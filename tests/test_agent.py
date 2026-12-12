@@ -15,7 +15,7 @@ from harness_for_vtom.llm import LLMResponse, ToolCall
 from harness_for_vtom.masking import Masker
 from harness_for_vtom.mcp_manager import MCPManager, ServerStatus, ToolInfo
 
-FAKE_SERVER = str(Path(__file__).with_name("fake_vtom_server.py"))
+FAKE_SERVER = str(Path(__file__).parent / "fixtures" / "fake_vtom_server.py")
 JOB = {"environment": "PROD", "application": "NIGHTLY", "job": "BACKUP_DB"}
 
 
@@ -311,7 +311,7 @@ async def test_end_to_end_with_real_mcp_server(tmp_path: Path) -> None:
         await mcp.close()
 
 
-CODE_SERVER = str(Path(__file__).with_name("fake_code_mode_server.py"))
+CODE_SERVER = str(Path(__file__).parent / "fixtures" / "fake_code_mode_server.py")
 UPDATE = {"code": "const r = await vtom.updateJob({name: 'BACKUP_DB'});\nreturn r;"}
 
 
