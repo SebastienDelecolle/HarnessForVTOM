@@ -85,6 +85,8 @@ Sur un serveur `supervised`, chaque outil d'action (par exemple `hold_job`) dema
 
 `hfv ask` peut servir dans un script. Sans terminal interactif, chaque action à valider est refusée. Codes de sortie : `0` succès, `1` erreur inattendue, `2` erreur de configuration ou aucun serveur choisi, `3` LLM incompatible, `4` aucun serveur VTOM disponible.
 
+Définis `ui.language: fr` dans la configuration pour afficher les messages du harnais en français. Le LLM répond dans la langue de la question.
+
 Options : `--config CHEMIN`, `--server ID`, `--force` (accepte un modèle qui ne déclare pas l'appel d'outils), `--no-color`, `--verbose`.
 
 ## Serveurs MCP VTOM acceptés

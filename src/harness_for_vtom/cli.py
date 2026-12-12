@@ -23,6 +23,7 @@ from .config import HarnessConfig, check_env_vars, load_config
 from .contract import CLASSIC
 from .errors import ExitCode, HarnessError, NoServerError
 from .guards import is_production
+from .i18n import Messages
 from .llm import LLMClient
 from .mcp_manager import MCPManager, ServerState, ServerStatus
 
@@ -41,15 +42,7 @@ ForceOpt = Annotated[bool, typer.Option("--force", help="Accept models of unknow
 NoColorOpt = Annotated[bool, typer.Option("--no-color", help="Disable colours.")]
 VerboseOpt = Annotated[bool, typer.Option("--verbose", "-v", help="Show tool calls and logs.")]
 
-HELP_TEXT = """\
-Commands:
-  /use <id>   Change the active server (clears the conversation)
-  /servers    Show servers
-  /usage      Show LLM tokens, cost and context size
-  /clear      Clear the conversation and the masking map
-  /help       Show this help
-  /exit       End the session
-Ctrl+C stops the current answer. Ctrl+D (Ctrl+Z then Enter on Windows) ends the session."""
+_t = Messages()  # interface messages; language set by _setup from ui.language
 
 
 def _version(value: bool) -> None:
@@ -83,6 +76,8 @@ def _setup(
         cfg = load_config(config_path)
     except HarnessError as exc:
         _fail(exc)
+    global _t
+    _t = Messages(cfg.ui.language)
     if no_color or not cfg.ui.color:
         console.no_color = True
         err.no_color = True
@@ -90,7 +85,7 @@ def _setup(
 
 
 def _fail(exc: HarnessError) -> NoReturn:
-    err.print(f"[bold red]Error:[/] {escape(str(exc))}")
+    err.print(f"[bold red]{_t('error')}[/] {escape(str(exc))}")
     raise typer.Exit(int(exc.exit_code))
 
 
@@ -115,9 +110,10 @@ def _server_label(label: str, mode: str, server_id: str) -> str:
 
 
 def _servers_table(mcp: MCPManager, active: str | None = None) -> Table:
-    table = Table(title="VTOM MCP servers")
-    for col in ("", "id", "label", "mode", "status", "contract", "VTOM", "tools", "reason"):
-        table.add_column(col)
+    table = Table(title=_t("servers_title"))
+    table.add_column("")
+    for col in ("id", "label", "mode", "status", "contract", "vtom", "tools", "reason"):
+        table.add_column(_t(f"col_{col}"))
     colours = {
         ServerStatus.ONLINE: "green",
         ServerStatus.OFFLINE: "yellow",
@@ -131,7 +127,7 @@ def _servers_table(mcp: MCPManager, active: str | None = None) -> Table:
             sid,
             escape(cfg.label),
             cfg.mode.value,
-            f"[{colours[state.status]}]{state.status.value}[/]",
+            f"[{colours[state.status]}]{_t('status_' + state.status.value)}[/]",
             _contract_label(state),
             state.vtom_version or "",
             str(len(state.tools)) if state.tools else "",
@@ -150,10 +146,8 @@ def _contract_label(state: ServerState) -> str:
 
 def _show_model_warning(session: Session) -> None:
     if session.forced_model:
-        err.print(
-            f"[yellow]WARNING[/] {escape(session.llm.model)} does not declare function "
-            "calling support. Results may be wrong."
-        )
+        message = _t("model_not_declared", model=session.llm.model)
+        err.print(f"[yellow]{_t('warning')}[/] {escape(message)}")
 
 
 def _online(mcp: MCPManager) -> list[str]:
@@ -173,7 +167,7 @@ async def _activate(session: Session, server_id: str) -> None:
 
 def _print_active(session: Session) -> None:
     cfg = session.mcp.active.config
-    console.print(f"Active server: {_server_label(cfg.label, cfg.mode.value, cfg.id)}")
+    console.print(_t("active_server", server=_server_label(cfg.label, cfg.mode.value, cfg.id)))
 
 
 # -- terminal input -----------------------------------------------------------
@@ -205,7 +199,7 @@ class TerminalInput:
 
 def _print_arguments(arguments: dict[str, Any]) -> None:
     """Show arguments. Multi-line strings (for example JavaScript code) are shown as is."""
-    err.print("  Arguments:")
+    err.print(_t("approval_arguments"))
     for key, value in arguments.items():
         if isinstance(value, str) and "\n" in value:
             err.print(f"    {escape(key)}:")
@@ -230,12 +224,13 @@ def _make_approval(
         try:
             colour = "red" if is_production("", label) else "yellow"
             err.print()
-            err.print(f"[bold {colour}]Approval required[/] on {_server_label(label, mode, '')}")
-            err.print(f"  Tool: [bold]{escape(tool)}[/]")
+            server = _server_label(label, mode, "")
+            err.print(f"[bold {colour}]{_t('approval_required', server=server)}[/]")
+            err.print(_t("approval_tool", tool=f"[bold]{escape(tool)}[/]"))
             _print_arguments(arguments)
             while True:
                 try:
-                    answer = (await reader("[y] approve once / [n] deny: ")).strip().lower()
+                    answer = (await reader(_t("approval_prompt"))).strip().lower()
                 except (KeyboardInterrupt, EOFError):
                     answer = "n"
                 if answer in {"y", "yes", "o", "oui"}:
@@ -257,21 +252,25 @@ def _usage_text(agent: Agent) -> str:
     """One line with the LLM usage of the session."""
     u = agent.usage
     if u.cost_known:
-        cost = f"cost ${u.cost_usd:.4f}"
+        cost = _t("cost_known", cost=u.cost_usd)
     elif u.cost_usd:
-        cost = f"cost at least ${u.cost_usd:.4f} (price unknown for some requests)"
+        cost = _t("cost_partial", cost=u.cost_usd)
     else:
-        cost = "cost unknown"
-    return (
-        f"LLM usage: {u.requests} request(s), {u.input_tokens} input tokens, "
-        f"{u.output_tokens} output tokens, {cost}"
+        cost = _t("cost_unknown")
+    return _t(
+        "usage_line",
+        requests=u.requests,
+        input=u.input_tokens,
+        output=u.output_tokens,
+        cost=cost,
     )
 
 
 def _print_tool(name: str, outcome: str, detail: str) -> None:
     colours = {"ok": "green", "error": "red", "denied": "red", "rejected": "yellow"}
+    colour = colours.get(outcome, "white")
     err.print(
-        f"[dim]  tool[/] {escape(name)} [{colours.get(outcome, 'white')}]{outcome}[/]"
+        f"[dim]  {_t('tool')}[/] {escape(name)} [{colour}]{_t('outcome_' + outcome)}[/]"
         f" [dim]{escape(detail)}[/]"
     )
 
@@ -279,7 +278,7 @@ def _print_tool(name: str, outcome: str, detail: str) -> None:
 async def _answer(agent: Agent, question: str, *, spinner: bool, status: list[Status]) -> str:
     if not spinner:
         return await agent.run(question)
-    with err.status("Thinking...") as s:
+    with err.status(_t("thinking")) as s:
         status.append(s)
         try:
             return await agent.run(question)
@@ -296,12 +295,13 @@ def check(config: ConfigOpt = None, force: ForceOpt = False, no_color: NoColorOp
     cfg = _setup(config, no_color=no_color)
     try:
         check_env_vars(cfg)
-        console.print("[green]OK[/] configuration and environment variables")
+        console.print(f"[green]OK[/] {_t('check_env_ok')}")
         forced = LLMClient(cfg.llm).check_function_calling(force=force)
         if forced:
-            console.print(f"[yellow]WARNING[/] {cfg.llm.model}: function calling not declared")
+            message = _t("check_fc_forced", model=cfg.llm.model)
+            console.print(f"[yellow]{_t('warning')}[/] {escape(message)}")
         else:
-            console.print(f"[green]OK[/] {cfg.llm.model}: function calling supported")
+            console.print(f"[green]OK[/] {escape(_t('check_fc_ok', model=cfg.llm.model))}")
     except HarnessError as exc:
         _fail(exc)
 
@@ -358,20 +358,22 @@ def tools(
         try:
             state = await mcp.connect(server_id)
             label = escape(state.config.label)
-            console.print(f"Server {label}: {state.status.value} {escape(state.reason or '')}")
+            status_text = _t("status_" + state.status.value)
+            reason = escape(state.reason or "")
+            console.print(_t("server_status", label=label, status=status_text, reason=reason))
             if not state.discovered_tools:
                 return int(ExitCode.NO_SERVER)
             profile = state.profile or CLASSIC
             if state.profile is not None:
-                console.print(f"Profile: {profile.name}")
-            table = Table(title=f"Tools of {label}")
-            for col in ("name", "harness tier", "contract", "description"):
-                table.add_column(col)
+                console.print(_t("profile", name=profile.name))
+            table = Table(title=_t("tools_title", label=label))
+            for col in ("name", "tier", "in_contract", "description"):
+                table.add_column(_t(f"col_{col}"))
             for t in sorted(state.discovered_tools, key=lambda t: t.name):
                 table.add_row(
                     escape(t.name),
                     profile.tier(t.name).value,
-                    "yes" if profile.in_contract(t.name) else "no",
+                    _t("yes") if profile.in_contract(t.name) else _t("no"),
                     escape(t.description.strip().splitlines()[0] if t.description else ""),
                 )
             console.print(table)
@@ -399,13 +401,13 @@ async def _chat(cfg: HarnessConfig, server: str | None, force: bool) -> int:
     terminal = TerminalInput()
     status: list[Status] = []
     approve = _make_approval(terminal.read, status) if terminal.interactive else None
-    with err.status("Connecting to VTOM MCP servers..."):
+    with err.status(_t("connecting")):
         session = await Session.open(cfg, approve=approve, force=force)
     try:
         _show_model_warning(session)
         console.print(_servers_table(session.mcp))
         if not _online(session.mcp):
-            err.print("[bold red]Error:[/] no VTOM server is available.")
+            err.print(f"[bold red]{_t('error')}[/] {_t('no_server_available')}")
             return int(ExitCode.NO_SERVER)
         session.agent.on_tool = _print_tool
         session.agent.on_notice = _print_notice
@@ -416,7 +418,7 @@ async def _chat(cfg: HarnessConfig, server: str | None, force: bool) -> int:
             if wanted is None:
                 choices = ", ".join(_online(session.mcp))
                 try:
-                    wanted = (await terminal.read(f"Server ({choices}): ")).strip()
+                    wanted = (await terminal.read(_t("choose_server", choices=choices))).strip()
                 except (EOFError, KeyboardInterrupt):
                     return int(ExitCode.CONFIG)
             try:
@@ -426,7 +428,7 @@ async def _chat(cfg: HarnessConfig, server: str | None, force: bool) -> int:
                 err.print(f"[red]{escape(str(exc))}[/]")
                 wanted = None
         _print_active(session)
-        console.print("[dim]Type /help for commands.[/]")
+        console.print(f"[dim]{_t('type_help')}[/]")
 
         while True:
             try:
@@ -449,10 +451,10 @@ async def _chat(cfg: HarnessConfig, server: str | None, force: bool) -> int:
                 task = asyncio.current_task()
                 if task is not None:
                     task.uncancel()
-                err.print("[yellow]Interrupted.[/]")
+                err.print(f"[yellow]{_t('interrupted')}[/]")
                 continue
             except HarnessError as exc:
-                err.print(f"[bold red]Error:[/] {escape(str(exc))}")
+                err.print(f"[bold red]{_t('error')}[/] {escape(str(exc))}")
                 continue
             console.print(Markdown(answer))
     finally:
@@ -469,24 +471,21 @@ async def _slash(session: Session, line: str) -> bool:
     if command in {"/exit", "/quit"}:
         return False
     if command == "/help":
-        console.print(HELP_TEXT, markup=False)
+        console.print(_t("help"), markup=False)
     elif command == "/servers":
         active = session.mcp.active.config.id
         console.print(_servers_table(session.mcp, active))
     elif command == "/usage":
         agent = session.agent
         console.print(_usage_text(agent), markup=False)
-        console.print(
-            f"Context: about {agent.context_tokens()} tokens used, "
-            f"budget {agent.context_budget} tokens",
-            markup=False,
-        )
+        line = _t("context_line", tokens=agent.context_tokens(), budget=agent.context_budget)
+        console.print(line, markup=False)
     elif command == "/clear":
         session.agent.reset()
-        console.print("Conversation cleared.")
+        console.print(_t("cleared"))
     elif command == "/use":
         if not arg:
-            err.print("Usage: /use <id>")
+            err.print(_t("use_usage"), markup=False)
         else:
             try:
                 await _activate(session, arg)
@@ -494,7 +493,7 @@ async def _slash(session: Session, line: str) -> bool:
             except NoServerError as exc:
                 err.print(f"[red]{escape(str(exc))}[/]")
     else:
-        err.print(f"Unknown command: {escape(command)}. Type /help.")
+        err.print(_t("unknown_command", command=escape(command)))
     return True
 
 
@@ -519,7 +518,7 @@ async def _ask(
 ) -> int:
     wanted = server or cfg.default_server
     if wanted is None:
-        err.print("[bold red]Error:[/] no server selected. Use --server or set default_server.")
+        err.print(f"[bold red]{_t('error')}[/] {_t('no_server_selected')}")
         return int(ExitCode.CONFIG)
     interactive = _is_tty()
     status: list[Status] = []
@@ -533,7 +532,7 @@ async def _ask(
         try:
             await _activate(session, wanted)
         except NoServerError as exc:
-            err.print(f"[bold red]Error:[/] {escape(str(exc))}")
+            err.print(f"[bold red]{_t('error')}[/] {escape(str(exc))}")
             return int(ExitCode.NO_SERVER)
         if verbose or interactive:
             session.agent.on_tool = _print_tool

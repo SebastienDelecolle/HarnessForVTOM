@@ -146,7 +146,7 @@ audit:
   store_unmasked: true                  # audit file stays local
 
 ui:
-  language: en
+  language: en                          # en | fr: language of the CLI messages
   color: true
 ```
 

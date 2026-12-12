@@ -95,6 +95,8 @@ On a `supervised` server, every action tool (for example `hold_job`) shows an ap
 
 `hfv ask` can run in scripts. Without an interactive terminal, every action that needs approval is denied. Exit codes: `0` success, `1` unexpected error, `2` configuration error or no server selected, `3` LLM not compatible, `4` no VTOM server available.
 
+Set `ui.language: fr` in the configuration for French CLI messages. LLM answers follow the language of the question.
+
 Options: `--config PATH`, `--server ID`, `--force` (accept a model that does not declare function calling), `--no-color`, `--verbose`.
 
 ## VTOM MCP server contract

@@ -62,5 +62,5 @@ audit:
   store_unmasked: true
 
 ui:
-  language: en
+  language: en                         # en | fr: language of the CLI messages
   color: true

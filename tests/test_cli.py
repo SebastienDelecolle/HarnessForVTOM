@@ -195,3 +195,19 @@ def test_tools_lists_rejected_server(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert "rejected" in result.output
     assert "hold_job" in result.output
     assert "missing get_job_log" in result.output
+
+
+def test_chat_in_french(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Script(monkeypatch, LLMResponse(text="Bonjour"))
+    cfg = _write_config(tmp_path, default_server="vtom_test", ui={"language": "fr"})
+    result = runner.invoke(
+        cli.app, ["chat", "-c", str(cfg), "--no-color"], input="/help\nsalut\n/clear\n/exit\n"
+    )
+    assert result.exit_code == 0, result.output
+    out = result.output
+    assert "Serveur actif : VTOM Test (read_only)" in out
+    assert "Serveurs MCP VTOM" in out
+    assert "hors" in out  # "hors ligne", wrapped in the 80-column table
+    assert "Termine la session" in out
+    assert "Conversation effacée." in out
+    assert "Usage LLM : 1 requête(s)" in out
