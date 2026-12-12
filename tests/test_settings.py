@@ -215,3 +215,69 @@ async def test_test_server(tmp_path: Path) -> None:
         assert data["ok"] is True and data["tools"] > 0
         r = await client.post("/api/test/server", json={"server": {"id": "x"}})
         assert r.json()["ok"] is False
+
+
+def _code_mode_config(tmp_path: Path) -> dict[str, Any]:
+    import sys
+
+    fixture = str(Path(FAKE_SERVER).with_name("fake_code_mode_server.py"))
+    return {
+        "llm": {"model": "test/scripted"},
+        "mcp_servers": [
+            {
+                "id": "cm",
+                "label": "Code",
+                "transport": "stdio",
+                "command": [sys.executable, fixture],
+            },
+        ],
+        "audit": {"path": str(tmp_path / "audit.jsonl")},
+    }
+
+
+COUNTERS = {"id": "job_status", "title": "Jobs", "kind": "counters", "tool": "vtom_execute"}
+
+
+async def test_widget_test_endpoint(tmp_path: Path) -> None:
+    state = _state(tmp_path, "read_only")
+    config = _code_mode_config(tmp_path)
+    widget = {**COUNTERS, "arguments": {"code": "return jobs;"}}
+    async with _client(state) as client:
+        r = await client.post(
+            "/api/widget/test", json={"config": config, "server_id": "cm", "widget": widget}
+        )
+        data = r.json()  # the fake returns {"BACKUP_DB": "ERROR"}: not a number
+        assert data["ok"] is False and data["kind"] == "counters" and "BACKUP_DB" in data["error"]
+        r = await client.post(
+            "/api/widget/test", json={"config": config, "server_id": "nope", "widget": widget}
+        )
+        assert r.json() == {"ok": False, "error": "unknown server: nope"}
+
+
+async def test_widget_build_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import json
+
+    from test_agent import ScriptedLLM
+
+    from harness_for_vtom import web
+    from harness_for_vtom.llm import LLMResponse
+
+    llm = ScriptedLLM(*[LLMResponse(text="```js\nreturn await vtom.listJobs();\n```")] * 3)
+    monkeypatch.setattr(web, "LLMClient", lambda config: llm)
+    state = _state(tmp_path, "read_only")
+    config = _code_mode_config(tmp_path)
+    widget = {**COUNTERS, "arguments": {"code": ""}}
+    async with _client(state) as client:
+        r = await client.post(
+            "/api/widget/build", json={"config": config, "server_id": "cm", "widget": widget}
+        )
+        data = r.json()
+        r = await client.get("/api/settings")
+        presets = r.json()["presets"]
+    assert data["code"] == "return await vtom.listJobs();"
+    assert data["ok"] is False and data["attempts"] == 3 and "BACKUP_DB" in data["error"]
+    assert [p["id"] for p in presets][:2] == ["engines", "agents"]
+    assert presets[0]["title"] == "Moteurs ON"
+    records = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
+    build = [r for r in records if r["event"] == "widget_build"]
+    assert build and build[0]["widget"] == "job_status" and build[0]["server_id"] == "cm"

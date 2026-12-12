@@ -25,11 +25,13 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import dashboard, secret_store
+from . import dashboard, secret_store, widget_builder
 from .agent import Session
+from .audit import AuditLog
 from .config import (
     HarnessConfig,
     LLMConfig,
+    WidgetConfig,
     dump_config,
     load_yaml,
     parse_config,
@@ -40,6 +42,7 @@ from .errors import HarnessError, NoServerError
 from .guards import is_production
 from .i18n import EN, Messages
 from .llm import LLMClient
+from .masking import Masker
 from .mcp_manager import MCPManager, ServerStatus
 from .report import default_filename
 
@@ -594,6 +597,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
                 "keyring": secret_store.available(),
                 "secrets": secret_status(config.required_env_vars() if config else []),
                 "template": TEMPLATE.model_dump(mode="json"),
+                "presets": presets(),
             }
         )
 
@@ -635,6 +639,88 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         except RuntimeError as exc:
             return JSONResponse({"error": str(exc)}, status_code=409)
         return JSONResponse({"ok": True, "source": secret_store.source(name)})
+
+    def presets() -> list[dict[str, Any]]:
+        out = []
+        for item in widget_builder.PRESETS:
+            widget = widget_builder.preset_widget(
+                item,
+                state.messages("preset_" + item.id),
+                state.messages("preset_ask") if item.ask else None,
+            )
+            out.append(widget.model_dump(mode="json"))
+        return out
+
+    @contextlib.asynccontextmanager
+    async def probe(data: dict[str, Any]) -> AsyncIterator[tuple[HarnessConfig, MCPManager, str]]:
+        """Connect to one server of the configuration sent by the page (not the saved file)."""
+        config = parse_config(data.get("config"))
+        server_id = str(data.get("server_id", ""))
+        servers = [s for s in config.mcp_servers if s.id == server_id]
+        if not servers:
+            raise HarnessError(f"unknown server: {server_id}")
+        config = config.model_copy(update={"mcp_servers": servers, "default_server": None})
+        secret_store.load_into_environ(config.required_env_vars())
+        missing = [n for n in config.required_env_vars() if n not in os.environ]
+        if missing:
+            raise HarnessError(f"missing secret: {', '.join(missing)}")
+        mcp = MCPManager(config, retry_interval_s=None)
+        try:
+            await mcp.connect_all()
+            st = mcp.servers[server_id]
+            if st.status is not ServerStatus.ONLINE:
+                raise HarnessError(f"server {st.config.label} is {st.status}: {st.reason or ''}")
+            yield config, mcp, server_id
+        finally:
+            await mcp.close()
+
+    def widget_of(data: dict[str, Any]) -> WidgetConfig:
+        try:
+            return WidgetConfig.model_validate(data.get("widget"))
+        except ValidationError as exc:
+            raise HarnessError(_first_error(exc)) from None
+
+    async def widget_test(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        try:
+            widget = widget_of(data)
+            async with probe(data) as (_, mcp, server_id):
+                result = await dashboard.run_widget(mcp, server_id, widget)
+        except HarnessError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)})
+        return JSONResponse(result.to_dict())
+
+    async def widget_build(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        try:
+            widget = widget_of(data)
+            async with probe(data) as (config, mcp, server_id):
+                llm = LLMClient(config.llm)
+                builder = widget_builder.WidgetBuilder(
+                    llm, mcp, server_id, Masker.from_config(config.masking)
+                )
+                result = await builder.build(widget)
+        except HarnessError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)})
+        server = config.mcp_servers[0]
+        AuditLog(config.audit, model=config.llm.model).write(
+            "widget_build",
+            server_id=server.id,
+            server_mode=server.mode.value,
+            widget=widget.id,
+            ok=result.ok,
+            attempts=result.attempts,
+            error=result.error,
+            code=result.code,
+            cost_usd=result.cost_usd,
+        )
+        return JSONResponse(result.to_dict())
 
     async def secret_status_post(request: Request) -> Response:
         refused = guard(request)
@@ -739,6 +825,8 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             Route("/api/secrets", secret_status_post, methods=["POST"]),
             Route("/api/test/llm", test_llm, methods=["POST"]),
             Route("/api/test/server", test_server, methods=["POST"]),
+            Route("/api/widget/test", widget_test, methods=["POST"]),
+            Route("/api/widget/build", widget_build, methods=["POST"]),
         ]
     )
 

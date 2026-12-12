@@ -17,6 +17,22 @@ The dashboard of the active server refreshes every `dashboard.refresh_s` seconds
 Colours: status names that contain `error`, `ko`, `fail` show in red; `running`, `en cours` in blue;
 `waiting`, `hold`, `suspendu` in orange; `ok`, `terminé`, `on` in green.
 
+## Recommended widgets
+
+In `hfv web`, open **Settings > Dashboard**, then click **Add the recommended widgets**.
+
+1. The harness adds the missing widgets: engines ON, agents OK, jobs per status, jobs in error, jobs running.
+2. For each widget, the assistant searches the VTOM API (`vtom_search`, `vtom_schema`) and writes the query.
+3. The harness runs the query once and checks the result. On an error, the assistant fixes the query (3 attempts at most).
+4. Read the code of each widget. Each widget shows a preview of its result.
+5. Click **Save and apply**.
+
+> **WARNING:** read the generated code before you save. The harness refuses calls to operations named like a change
+> (`update...`, `delete...`, `run...`, `hold...`), but only the token rights fully stop a change.
+
+**Write with the assistant** writes the query of one widget, also a custom widget: give it a clear title and, for a table, the columns.
+**Test the widget** runs the current query once. Code Mode servers only.
+
 ## Configuration
 
 Add widgets in **Settings > Dashboard** in `hfv web`, or add a `dashboard` list to a server in the configuration file:

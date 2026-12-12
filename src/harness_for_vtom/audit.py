@@ -20,6 +20,7 @@ Event = Literal[
     "context_trim",
     "report_export",
     "dashboard_error",
+    "widget_build",
     "error",
     "session_end",
 ]

@@ -76,6 +76,7 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 | `report` | Session record and Markdown report (§9.3) | `i18n`, `masking` |
 | `dashboard` | Dashboard widgets (§10.5) | `config`, `mcp_manager` |
 | `secret_store` | Secret values in the operating-system keyring (§3.2) | — |
+| `widget_builder` | Recommended widgets and query generation (§10.7) | `dashboard`, `llm`, `masking`, `mcp_manager` |
 
 **Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`. Only `secret_store` imports `keyring`.
 
@@ -383,7 +384,7 @@ One JSON object per line. Fields:
 | `ts` | ISO 8601 timestamp, UTC |
 | `session_id` | UUID per session |
 | `os_user` | Operating-system user name |
-| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `report_export`, `dashboard_error`, `error`, `session_end` |
+| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `report_export`, `dashboard_error`, `widget_build`, `error`, `session_end` |
 | `server_id` | Active server id |
 | `server_mode` | Mode of the active server |
 | `model` | LLM model string |
@@ -540,7 +541,20 @@ The **Settings** button opens a panel that edits the whole configuration file.
 - `POST /api/settings` takes `{"config": ...}` (forms) or `{"yaml": "..."}` (YAML tab). The harness validates it with the rules of §3.4, keeps the previous file as `<file>.bak`, writes the new file, closes the session and opens a new one. The page then reloads. Saving from the forms writes the file without comments. Refused while an answer runs.
 - `POST /api/secret {"name", "value"}` stores a value in the keyring. An empty value deletes it. `POST /api/secrets {"names"}` returns the sources.
 - `POST /api/test/llm` sends one short request to a model. `POST /api/test/server` connects to one server and lists its tools. Both use the settings shown, not the saved file.
+- `POST /api/widget/test {config, server_id, widget}` runs one widget once, without saving.
 - Theme: **auto** (system), **light** or **dark**. The choice stays in the browser (`localStorage`), not in the configuration file.
+
+
+### 10.7 Recommended widgets
+
+The harness has five ready-made widgets: engines ON (`ratio`), agents OK (`ratio`), jobs per status (`counters`), jobs in error (`table` with `ask`), jobs running (`table`). The query of a widget depends on the VTOM API of the server, so the LLM writes it.
+
+- **Add the recommended widgets** adds the missing ones to a server, then writes the query of each widget that has an empty `code`. **Write with the assistant** does it for one widget, also a custom one (the LLM uses its title and columns).
+- Code Mode servers only. The LLM gets **only** `vtom_search` and `vtom_schema`, at most 8 rounds. It answers with the code. It never calls `vtom_execute`.
+- The harness refuses code that calls an operation whose name starts with a write verb (`create`, `update`, `delete`, `run`, `hold`, `release`...). Otherwise it runs the code once with `vtom_execute` and checks the shape (§10.5). On a failure, it sends the error and the start of the masked result to the LLM. Three versions of the code at most.
+- Tool results, errors and results are masked (§7) before they go to the LLM.
+- The page shows the code and a preview. The operator checks the code, then saves.
+- `POST /api/widget/build {config, server_id, widget}` returns `ok`, `code`, `error`, `preview`, `attempts`, `cost_usd`. Audit: one `widget_build` record (`widget`, `ok`, `attempts`, `error`, `code`, `cost_usd`).
 
 ---
 

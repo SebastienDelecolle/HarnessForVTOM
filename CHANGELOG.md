@@ -14,6 +14,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 - Secret values in the operating-system keyring (`keyring` package). The configuration file still holds only variable names.
 - `hfv web` starts without a configuration file, in setup mode.
 - Light, dark and automatic theme; new web design.
+- Recommended dashboard widgets (engines, agents, jobs per status, jobs in error, jobs running). The assistant writes and tests each query from the VTOM API of a Code Mode server. **Write with the assistant** and **Test the widget** buttons for each widget.
 
 ## [0.1.0] - 2026-12-12
 

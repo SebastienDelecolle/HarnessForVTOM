@@ -90,6 +90,8 @@ hfv web            # interface web locale dans le navigateur
 
 Le bouton **Paramètres** modifie toute la configuration : modèle de langage, serveurs VTOM et leurs en-têtes, widgets, sécurité, interface, YAML brut. Les boutons **Tester** vérifient le modèle et chaque serveur avant l'enregistrement. Les valeurs secrètes vont dans le coffre du système (Gestionnaire d'identification Windows), jamais dans le fichier. `hfv web` démarre aussi sans fichier de configuration : créez-le depuis la page. Le bouton de thème bascule entre mode clair et mode sombre.
 
+**Paramètres > Tableau de bord > Ajouter les widgets recommandés** crée les widgets moteurs, agents, jobs par statut, jobs en erreur et jobs en cours : l'assistant lit l'API VTOM, écrit chaque requête et la teste (serveurs en Code Mode).
+
 En session `chat` : `/use <id>`, `/servers`, `/usage`, `/export`, `/clear`, `/help`, `/exit`. Ctrl+C arrête la réponse en cours.
 
 `/use <id>` (ou la liste des serveurs de `hfv web`) garde un court résumé de la conversation pour le nouveau serveur. Le LLM l'écrit à partir de la conversation masquée. Mettez `agent.on_server_switch: clear` pour repartir d'une conversation vide.

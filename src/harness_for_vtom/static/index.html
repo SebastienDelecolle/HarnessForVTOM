@@ -626,7 +626,7 @@ function renderDash() {
     for (let i = 0; i < 3; i++) { const [c] = panel(""); c.appendChild(el("div", "skeleton")); cards.appendChild(c); }
   } else if (!dash.widgets.length) {
     const [c] = panel(L.dash_title, "wide"); c.appendChild(el("div", "hint", L.dash_empty));
-    const b = el("button", "btn", L.set_open); b.type = "button"; b.style.marginTop = "12px";
+    const b = el("button", "btn primary", L.set_presets); b.type = "button"; b.style.marginTop = "12px";
     b.onclick = () => openSettings("dashboard");
     c.appendChild(b);
     cards.appendChild(c);
@@ -974,6 +974,69 @@ function tabServers(c) {
   keyringHint(c);
 }
 
+const widgetUI = new WeakMap();  // widget object -> {ta, res, buttons}
+function summary(kind, data) {
+  if (kind === "ratio") return `${num(data.value)} / ${num(data.total)}`;
+  if (kind === "counters") return data.map(([label, n]) => `${label} ${num(n)}`).join(", ") || "—";
+  return fmt(L.set_w_rows, {count: data.total});
+}
+function setResult(w, ok, message) {
+  const ui = widgetUI.get(w);
+  if (!ui) return;
+  ui.res.className = "result " + (ok === null ? "" : ok ? "ok" : "bad");
+  ui.res.textContent = message;
+}
+function lockWidget(w, locked) {
+  const ui = widgetUI.get(w);
+  if (ui) for (const b of ui.buttons) b.disabled = locked;
+}
+async function testWidget(srv, w) {
+  setResult(w, null, L.set_testing); lockWidget(w, true);
+  const r = await api("/api/widget/test", {config: cfg, server_id: srv.id, widget: w});
+  lockWidget(w, false);
+  const d = r.data;
+  if (d.ok) setResult(w, true, fmt(L.set_w_test_ok, {summary: summary(w.kind, d.data)}));
+  else setResult(w, false, d.error || r.error);
+  return !!d.ok;
+}
+async function buildWidget(srv, w) {
+  setResult(w, null, L.set_w_building); lockWidget(w, true);
+  const r = await api("/api/widget/build", {config: cfg, server_id: srv.id, widget: w});
+  lockWidget(w, false);
+  const d = r.data;
+  if (d.code) {
+    w.arguments = {code: d.code}; touch();
+    const ui = widgetUI.get(w);
+    if (ui && ui.ta) ui.ta.value = d.code;
+  }
+  if (d.ok) setResult(w, true, fmt(L.set_w_build_ok, {attempts: d.attempts, summary: summary(w.kind, d.preview.data)}));
+  else setResult(w, false, d.attempts ? fmt(L.set_w_build_fail, {attempts: d.attempts, error: d.error}) : (d.error || r.error));
+  return d;
+}
+async function addPresets(srv, button) {
+  const added = [];
+  for (const p of S.presets || []) {
+    let w = srv.dashboard.find((x) => x.id === p.id);
+    if (!w) { w = structuredClone(p); srv.dashboard.push(w); }
+    const code = (w.arguments || {}).code;
+    if (w.tool === "vtom_execute" && typeof code === "string" && !code.trim()) added.push(w);
+  }
+  touch(); renderSettings();
+  button = $("set-content").querySelector(`[data-presets="${CSS.escape(srv.id)}"]`) || button;
+  button.disabled = true;
+  let ok = 0;
+  for (const [i, w] of added.entries()) {
+    status(fmt(L.set_presets_running, {index: i + 1, total: added.length, title: w.title}));
+    const d = await buildWidget(srv, w);
+    if (d.ok) ok++;
+    else if (!d.attempts) {  // server, secret or LLM problem: the next widgets would fail too
+      button.disabled = false; status(d.error || "", "bad"); return;
+    }
+  }
+  button.disabled = false;
+  status(fmt(L.set_presets_done, {ok, total: added.length}), ok === added.length ? "good" : "bad");
+}
+
 function tabDashboard(c) {
   const s = section(c, L.set_tab_dashboard);
   field(fields(s), L.set_refresh, text(cfg.dashboard, "refresh_s", {type: "number"}));
@@ -981,16 +1044,19 @@ function tabDashboard(c) {
   if (!cfg.mcp_servers.length) { c.appendChild(el("p", "hint", L.set_no_servers)); return; }
   for (const srv of cfg.mcp_servers) {
     srv.dashboard = srv.dashboard || [];
+    const presetsBtn = btn(L.set_presets, (e) => addPresets(srv, e.currentTarget), "primary");
+    presetsBtn.dataset.presets = srv.id;
     const addW = btn(L.set_add_widget, () => {
       let n = srv.dashboard.length + 1;
       while (srv.dashboard.some((w) => w.id === "widget_" + n)) n++;
       srv.dashboard.push({id: "widget_" + n, title: "Widget " + n, kind: "ratio", tool: "vtom_execute",
-        arguments: {code: "return { value: 0, total: 0 };"}, path: null, columns: [], ask: null, max_rows: 50});
+        arguments: {code: ""}, path: null, columns: [], ask: null, max_rows: 50});
       touch(); renderSettings();
     });
-    const box = section(c, fmt(L.set_widgets, {server: srv.label}), addW);
+    const box = section(c, fmt(L.set_widgets, {server: srv.label}), addW, presetsBtn);
+    box.appendChild(el("p", "hint", L.set_presets_help));
     srv.dashboard.forEach((w, i) => {
-      const sub = el("div", i ? "sub" : "");
+      const sub = el("div", "sub");
       const head = el("div", "row");
       head.style.alignItems = "center";
       head.appendChild(el("b", "", w.title || w.id));
@@ -1019,6 +1085,15 @@ function tabDashboard(c) {
         field(g, L.set_w_columns, cols);
         field(g, L.set_w_ask, text(w, "ask", {nullable: true}), null, true);
       }
+      const actions = el("div", "row");
+      actions.style.cssText = "align-items:center;margin-top:12px";
+      const build = btn(L.set_w_build, () => buildWidget(srv, w));
+      build.disabled = !codeOnly;
+      const test = btn(L.set_w_test, () => testWidget(srv, w));
+      const res = el("span", "result");
+      actions.append(build, test, res);
+      sub.appendChild(actions);
+      widgetUI.set(w, {ta: codeOnly ? ta : null, res, buttons: codeOnly ? [build, test] : [test]});
       box.appendChild(sub);
     });
   }
