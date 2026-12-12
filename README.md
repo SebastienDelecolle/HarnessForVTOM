@@ -10,15 +10,13 @@ LLM-agnostic command-line AI agent for VTOM operators.
 - Masks sensitive data (IPs, host names, e-mails, custom patterns) before it reaches the LLM.
 - Writes a local JSONL audit log.
 
-**Status:** pre-alpha. See [docs/SPEC.md](docs/SPEC.md).
+**Status:** alpha. See [docs/SPEC.md](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/docs/SPEC.md).
 
-French version: [README.fr.md](README.fr.md).
+French version: [README.fr.md](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/README.fr.md).
 
 ## Install
 
-The package is not published on PyPI yet. Install it from the GitHub ZIP archive. Git is not necessary.
-
-> If Git is installed, you can also use `git+https://github.com/SebastienDelecolle/HarnessForVTOM@main` instead of the ZIP URL.
+The package `harness-for-vtom` is published on [PyPI](https://pypi.org/project/harness-for-vtom/).
 
 You do not need Python on the machine: [uv](https://docs.astral.sh/uv/) downloads its own managed Python.
 
@@ -26,7 +24,7 @@ You do not need Python on the machine: [uv](https://docs.astral.sh/uv/) download
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
-uv tool install --python 3.12 https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
+uv tool install --python 3.12 harness-for-vtom
 hfv --help
 ```
 
@@ -41,7 +39,7 @@ No administrator rights are necessary.
 2. Close PowerShell and open a new window.
 3. Install the harness:
    ```powershell
-   uv tool install --python 3.12 https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
+   uv tool install --python 3.12 harness-for-vtom
    ```
 4. If `hfv` is not found, run `uv tool update-shell`, then open a new window.
 5. Check the installation: `hfv --help`.
@@ -51,11 +49,21 @@ Behind a corporate proxy, set `HTTPS_PROXY` before step 3. If the proxy replaces
 ### Update and uninstall
 
 ```bash
-uv tool install --python 3.12 --reinstall --refresh https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
+uv tool upgrade harness-for-vtom
 uv tool uninstall harness-for-vtom
 ```
 
-With pipx and an existing Python 3.11+: `pipx install https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip`.
+With pipx and an existing Python 3.11+: `pipx install harness-for-vtom`.
+
+### Development version
+
+The `main` branch can contain changes that are not released yet. Git is not necessary:
+
+```bash
+uv tool install --python 3.12 --reinstall --refresh https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
+```
+
+Release notes: [CHANGELOG.md](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/CHANGELOG.md).
 
 ## Configure
 
@@ -108,9 +116,9 @@ Options: `--config PATH`, `--server ID`, `--force` (accept a model that does not
 
 ## VTOM MCP server contract
 
-Any MCP server that implements the **VTOM MCP contract** works with this harness. See [docs/SPEC.md §5.3](docs/SPEC.md#53-vtom-mcp-contract).
+Any MCP server that implements the **VTOM MCP contract** works with this harness. See [docs/SPEC.md §5.3](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/docs/SPEC.md#53-vtom-mcp-contract).
 
-Servers in **Code Mode** (tools `vtom_search`, `vtom_schema`, `vtom_execute`) are also accepted. With `mode: autonomous`, only the rights of the VTOM token limit what the agent can do. See [docs/SPEC.md §5.4](docs/SPEC.md#54-code-mode-profile).
+Servers in **Code Mode** (tools `vtom_search`, `vtom_schema`, `vtom_execute`) are also accepted. With `mode: autonomous`, only the rights of the VTOM token limit what the agent can do. See [docs/SPEC.md §5.4](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/docs/SPEC.md#54-code-mode-profile).
 
 `hfv tools <id>` lists all tools of a server, even when it is rejected.
 
@@ -122,7 +130,7 @@ Servers in **Code Mode** (tools `vtom_search`, `vtom_schema`, `vtom_execute`) ar
 
 ## Evaluate a model
 
-`hfv eval` runs anonymised VTOM incidents with your LLM and a simulated VTOM server, then checks the tool calls and the answers. Use it to compare models: `hfv eval --model provider/model --repeat 3 --report eval.md`. Each run costs tokens. Guide and scenario format: [docs/EVALUATION.md](docs/EVALUATION.md).
+`hfv eval` runs anonymised VTOM incidents with your LLM and a simulated VTOM server, then checks the tool calls and the answers. Use it to compare models: `hfv eval --model provider/model --repeat 3 --report eval.md`. Each run costs tokens. Guide and scenario format: [docs/EVALUATION.md](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/docs/EVALUATION.md).
 
 ## Development
 
@@ -135,4 +143,4 @@ uv run mypy
 
 ## Licence
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache License 2.0. See [LICENSE](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/LICENSE) and [NOTICE](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/NOTICE).

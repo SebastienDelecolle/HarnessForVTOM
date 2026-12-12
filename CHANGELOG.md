@@ -1,0 +1,33 @@
+# Changelog
+
+All notable changes to this project are written in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+The project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-12
+
+First public release.
+
+### Added
+
+- `hfv chat`: interactive session with slash commands `/use`, `/servers`, `/usage`, `/export`, `/clear`, `/help`, `/exit`.
+- `hfv ask`: one question, one answer, for scripts. `--report FILE` writes the session report.
+- `hfv web`: local web interface on `127.0.0.1`, protected by a random session token.
+- `hfv servers`, `hfv tools <id>` and `hfv check`: server status, tools and configuration checks.
+- `hfv eval`: evaluation suite with six anonymised VTOM incidents and a simulated VTOM server.
+- LLM layer on LiteLLM: any model with function calling, cloud or local. Usage and cost per session.
+- MCP connections over stdio and Streamable HTTP, with authentication headers taken from environment variables.
+- VTOM MCP contract check (`vtom-mcp` profile) and Code Mode profile (`vtom_search`, `vtom_schema`, `vtom_execute`).
+- Guards per server: `read_only`, `supervised` (human approval) and `autonomous`.
+- Reversible masking of IP addresses, host names, e-mail addresses and custom patterns before data reaches the LLM.
+- JSONL audit log of sessions, LLM requests, tool calls, approvals and errors.
+- Context budget: the oldest exchanges are removed when the history is too large for the model.
+- Summary of the conversation on server switch (`agent.on_server_switch: summary`).
+- Session report in Markdown, with real or masked values.
+- English and French interface (`ui.language`).
+- CI on Linux and Windows, Python 3.11 and 3.13, secret scan, release to PyPI with trusted publishing.
+
+[Unreleased]: https://github.com/SebastienDelecolle/HarnessForVTOM/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/SebastienDelecolle/HarnessForVTOM/releases/tag/v0.1.0

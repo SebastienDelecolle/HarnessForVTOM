@@ -1,6 +1,6 @@
 [project]
 name = "harness-for-vtom"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "LLM-agnostic CLI agent for VTOM operators, connected to VTOM MCP servers. Not affiliated with Absyss."
 readme = "README.md"
 license = "Apache-2.0"
@@ -9,7 +9,7 @@ requires-python = ">=3.11"
 authors = [{ name = "Harness for VTOM contributors" }]
 keywords = ["vtom", "visual-tom", "mcp", "llm", "agent", "scheduler", "cli"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Environment :: Console",
     "Intended Audience :: System Administrators",
     "Operating System :: OS Independent",
@@ -40,6 +40,8 @@ hfv = "harness_for_vtom.cli:app"
 [project.urls]
 Homepage = "https://github.com/SebastienDelecolle/HarnessForVTOM"
 Issues = "https://github.com/SebastienDelecolle/HarnessForVTOM/issues"
+Changelog = "https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/docs/SPEC.md"
 
 [dependency-groups]
 dev = [
