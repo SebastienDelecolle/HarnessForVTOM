@@ -37,6 +37,30 @@ class LLMConfig(_Strict):
     force_unknown_model: bool = False
 
 
+class WidgetConfig(_Strict):
+    """One dashboard widget (SPEC §10.5). Its query must only read VTOM data."""
+
+    id: str
+    title: str
+    kind: Literal["ratio", "counters", "table"]
+    tool: str
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    path: str | None = None
+    """Dotted path to the data inside the JSON result, for example "result.items"."""
+    columns: list[str] = Field(default_factory=list)
+    """table: keys to show. Empty: keys of the first row."""
+    ask: str | None = None
+    """table: question put in the chat on a row click. {key} is replaced by the row value."""
+    max_rows: int = Field(default=50, ge=1, le=500)
+
+    @field_validator("id")
+    @classmethod
+    def _check_id(cls, v: str) -> str:
+        if not SERVER_ID_RE.match(v):
+            raise ValueError("widget id must match [a-z0-9_]+")
+        return v
+
+
 class MCPServerConfig(_Strict):
     id: str
     label: str
@@ -48,6 +72,7 @@ class MCPServerConfig(_Strict):
     env_passthrough: list[str] = Field(default_factory=list)
     mode: Mode = Mode.READ_ONLY
     enabled: bool = True
+    dashboard: list[WidgetConfig] = Field(default_factory=list)
 
     @field_validator("id")
     @classmethod
@@ -62,6 +87,10 @@ class MCPServerConfig(_Strict):
             raise ValueError(f"server '{self.id}': transport 'http' requires 'url'")
         if self.transport == "stdio" and not self.command:
             raise ValueError(f"server '{self.id}': transport 'stdio' requires 'command'")
+        ids = [w.id for w in self.dashboard]
+        duplicates = sorted({i for i in ids if ids.count(i) > 1})
+        if duplicates:
+            raise ValueError(f"server '{self.id}': duplicate widget id(s): {', '.join(duplicates)}")
         return self
 
 
@@ -117,6 +146,11 @@ class UIConfig(_Strict):
     color: bool = True
 
 
+class DashboardConfig(_Strict):
+    refresh_s: int = Field(default=60, ge=10)
+    """Seconds between two automatic refreshes of the web dashboard."""
+
+
 class HarnessConfig(_Strict):
     llm: LLMConfig
     mcp_servers: list[MCPServerConfig]
@@ -125,6 +159,7 @@ class HarnessConfig(_Strict):
     masking: MaskingConfig = Field(default_factory=MaskingConfig)
     audit: AuditConfig = Field(default_factory=AuditConfig)
     ui: UIConfig = Field(default_factory=UIConfig)
+    dashboard: DashboardConfig = Field(default_factory=DashboardConfig)
 
     @model_validator(mode="after")
     def _check_servers(self) -> HarnessConfig:

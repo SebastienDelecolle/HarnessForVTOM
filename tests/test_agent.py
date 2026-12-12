@@ -67,7 +67,9 @@ class FakeMCP(MCPManager):
                 ToolInfo(name, "", schema) for name in ("get_job_log", "list_jobs", "hold_job")
             ]
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> tuple[bool, str]:
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], *, server_id: str | None = None
+    ) -> tuple[bool, str]:
         self.calls.append((name, arguments))
         return self._is_error, self._result
 

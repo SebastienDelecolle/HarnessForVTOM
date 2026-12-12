@@ -232,7 +232,9 @@ class SimulatedMCP(MCPManager):
     async def close(self) -> None:
         return None
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> tuple[bool, str]:
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], *, server_id: str | None = None
+    ) -> tuple[bool, str]:
         for rule in self._scenario.tools.get(name, []):
             if rule.matches(arguments):
                 self.calls.append(Call(name, arguments, rule.error))

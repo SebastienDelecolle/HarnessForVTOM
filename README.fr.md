@@ -86,7 +86,7 @@ hfv ask "Pourquoi le job BACKUP_DB est-il en erreur ?" --server vtom_prod
 hfv web            # interface web locale dans le navigateur
 ```
 
-`hfv web` ouvre une page sur `http://127.0.0.1:8765`. Elle écoute seulement sur ce PC et exige le jeton aléatoire de l'URL de démarrage. Options : `--port`, `--server`, `--no-browser`. Ctrl+C dans le terminal l'arrête.
+`hfv web` ouvre une page sur `http://127.0.0.1:8765` : un tableau de bord VTOM (moteurs, agents, jobs par statut, jobs en erreur...) à côté du chat. Les widgets sont des requêtes du fichier de configuration ; voir [docs/DASHBOARD.md](docs/DASHBOARD.md) (en anglais). `hfv dashboard` les teste dans le terminal. La page écoute seulement sur ce PC et exige le jeton aléatoire de l'URL de démarrage. Options : `--port`, `--server`, `--no-browser`. Ctrl+C dans le terminal l'arrête.
 
 En session `chat` : `/use <id>`, `/servers`, `/usage`, `/export`, `/clear`, `/help`, `/exit`. Ctrl+C arrête la réponse en cours.
 

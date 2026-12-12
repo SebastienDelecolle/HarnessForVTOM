@@ -6,6 +6,11 @@ The project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Web dashboard next to the chat in `hfv web`: server health card and widgets (`ratio`, `counters`, `table`) defined per server in the configuration file, automatic refresh (`dashboard.refresh_s`), click on a table row to ask the assistant.
+- `hfv dashboard`: run the widgets of a server once in the terminal.
+
 ## [0.1.0] - 2026-12-12
 
 First public release.

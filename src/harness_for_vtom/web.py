@@ -21,6 +21,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
+from . import dashboard
 from .agent import Session
 from .contract import CODE_MODE
 from .errors import HarnessError, NoServerError
@@ -53,6 +54,13 @@ class WebState:
     turn: asyncio.Task[None] | None = None
     switching: bool = False
     """True while a server switch asks the LLM for a summary."""
+    widgets: list[dict[str, Any]] = field(default_factory=list)
+    dashboard_server: str | None = None
+    dashboard_updated: str = ""
+    dashboard_loading: bool = False
+    _dashboard_task: asyncio.Task[None] | None = None
+    _dashboard_wakeup: asyncio.Event = field(default_factory=asyncio.Event)
+    _widget_errors: dict[str, str] = field(default_factory=dict)
 
     @property
     def busy(self) -> bool:
@@ -87,6 +95,8 @@ class WebState:
                     "profile": state.profile.name if state.profile else "",
                     "code_mode": state.profile is CODE_MODE,
                     "production": is_production(sid, cfg.label),
+                    "vtom_version": state.vtom_version or "",
+                    "tools": len(state.tools),
                 }
             )
         return {
@@ -96,6 +106,86 @@ class WebState:
             "busy": self.busy,
             "usage": self.usage_text(),
         }
+
+    # -- dashboard (SPEC §10.5) ---------------------------------------------------
+
+    def dashboard_event(self) -> dict[str, Any]:
+        return {
+            "type": "dashboard",
+            "server": self.dashboard_server,
+            "widgets": self.widgets,
+            "updated": self.dashboard_updated,
+            "loading": self.dashboard_loading,
+            "refresh_s": self.session.config.dashboard.refresh_s,
+        }
+
+    def start_dashboard(self) -> None:
+        if self._dashboard_task is None:
+            self._dashboard_task = asyncio.create_task(self._dashboard_loop())
+
+    def stop_dashboard(self) -> None:
+        if self._dashboard_task is not None:
+            self._dashboard_task.cancel()
+            self._dashboard_task = None
+
+    def wake_dashboard(self) -> None:
+        self._dashboard_wakeup.set()
+
+    async def _dashboard_loop(self) -> None:
+        while True:
+            self._dashboard_wakeup.clear()
+            try:
+                await self.refresh_dashboard()
+            except Exception as exc:  # keep the loop alive
+                self.publish({"type": "notice", "text": f"dashboard: {exc}"}, keep=False)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(
+                    self._dashboard_wakeup.wait(), self.session.config.dashboard.refresh_s
+                )
+
+    async def refresh_dashboard(self) -> None:
+        """Run the widgets of the active server and publish the results."""
+        mcp = self.session.mcp
+        server_id = mcp.active.config.id if mcp.has_active else None
+        if server_id != self.dashboard_server:
+            self.widgets = []
+            self.dashboard_updated = ""
+        self.dashboard_server = server_id
+        if server_id is None or not mcp.servers[server_id].config.dashboard:
+            self.widgets = []
+            self.publish(self.dashboard_event(), keep=False)
+            return
+        self.dashboard_loading = True
+        self.publish(self.dashboard_event(), keep=False)
+        try:
+            results = await dashboard.refresh(mcp, server_id)
+        finally:
+            self.dashboard_loading = False
+        if self.dashboard_server != server_id:
+            return  # the server changed during the refresh
+        self._audit_widget_errors(server_id, results)
+        self.widgets = [r.to_dict() for r in results]
+        self.dashboard_updated = max((r.updated for r in results), default="")
+        self.publish(self.dashboard_event(), keep=False)
+
+    def _audit_widget_errors(self, server_id: str, results: list[dashboard.WidgetResult]) -> None:
+        """Write an audit record when the error of a widget appears or changes."""
+        state = self.session.mcp.servers[server_id]
+        for result in results:
+            key = f"{server_id}/{result.id}"
+            previous = self._widget_errors.get(key)
+            if result.error and result.error != previous:
+                self.session.audit.write(
+                    "dashboard_error",
+                    server_id=server_id,
+                    server_mode=state.config.mode.value,
+                    widget=result.id,
+                    error=result.error,
+                )
+            if result.error:
+                self._widget_errors[key] = result.error
+            else:
+                self._widget_errors.pop(key, None)
 
     def usage_text(self) -> str:
         return self.session.agent.usage.text(self.messages)
@@ -163,6 +253,7 @@ class WebState:
         finally:
             self.turn = None
             self.publish(self.snapshot(), keep=False)
+            self.wake_dashboard()  # show the effect of actions at once
 
     def cancel_turn(self) -> None:
         for future in list(self.approvals.values()):
@@ -198,6 +289,7 @@ class WebState:
             self.publish(
                 {"type": "notice", "text": self.messages("summary_failed", error=result.error)}
             )
+        self.wake_dashboard()
 
     def clear(self) -> None:
         self.session.agent.reset()
@@ -214,6 +306,17 @@ UI_KEYS = (
     "web_clear",
     "web_export",
     "web_server",
+    "dash_title",
+    "dash_refresh",
+    "dash_updated",
+    "dash_loading",
+    "dash_empty",
+    "dash_no_server",
+    "dash_health",
+    "dash_rows",
+    "dash_ask_hint",
+    "dash_chat",
+    "status_online",
     "web_approve",
     "web_deny",
     "web_approved",
@@ -279,6 +382,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             first = [
                 {"type": "hello", "labels": labels, "language": state.messages.language},
                 state.snapshot(),
+                state.dashboard_event(),
                 *state.transcript,
             ]
             state.subscribers.add(queue)
@@ -358,6 +462,13 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             },
         )
 
+    async def refresh(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        state.wake_dashboard()
+        return JSONResponse({"ok": True})
+
     async def command(request: Request) -> Response:
         refused = guard(request)
         if refused is not None:
@@ -388,6 +499,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             Route("/api/cancel", cancel, methods=["POST"]),
             Route("/api/command", command, methods=["POST"]),
             Route("/api/export", export),
+            Route("/api/dashboard/refresh", refresh, methods=["POST"]),
         ]
     )
 

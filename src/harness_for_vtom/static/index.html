@@ -43,8 +43,52 @@
   .spacer { flex: 1; }
   #usage { color: var(--muted); font-size: 12px; }
   #conn { font-size: 12px; color: var(--bad); }
-  main { flex: 1; overflow-y: auto; padding: 16px; }
-  #log { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+  #layout { flex: 1; display: flex; min-height: 0; }
+  #dash { flex: 3; overflow-y: auto; padding: 16px; border-right: 1px solid var(--line); }
+  #chat { flex: 2; min-width: 360px; display: flex; flex-direction: column; min-height: 0; }
+  #chat-title { padding: 10px 16px 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+  main { flex: 1; overflow-y: auto; padding: 12px 16px; }
+  #log { display: flex; flex-direction: column; gap: 10px; }
+  @media (max-width: 1000px) {
+    #layout { flex-direction: column; overflow-y: auto; }
+    #dash { flex: none; border-right: none; border-bottom: 1px solid var(--line); }
+    #chat { flex: none; min-width: 0; min-height: 70vh; }
+  }
+  .dash-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .dash-bar h2 { font-size: 15px; margin: 0; }
+  #dash-updated { color: var(--muted); font-size: 12px; }
+  #cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+          padding: 12px 14px; min-width: 0; }
+  .card.wide { grid-column: 1 / -1; }
+  .card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted);
+             display: flex; gap: 8px; align-items: baseline; }
+  .card h3 .count { margin-left: auto; font-weight: 400; font-size: 12px; }
+  .card.err { border-color: var(--bad); }
+  .card .err-text { color: var(--bad); font-size: 13px; overflow-wrap: anywhere; }
+  .big { font-size: 28px; font-weight: 700; }
+  .big small { font-size: 16px; color: var(--muted); font-weight: 400; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 8px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--ok); }
+  .lvl-ok { color: var(--ok); } .lvl-bad { color: var(--bad); } .lvl-warn { color: var(--warn); }
+  .lvl-run { color: var(--accent); } .lvl-none { color: var(--text); }
+  .bar > div.lvl-bad { background: var(--bad); } .bar > div.lvl-warn { background: var(--warn); }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; min-width: 70px; }
+  .chip b { display: block; font-size: 20px; }
+  .chip span { font-size: 12px; color: var(--muted); }
+  .tbl { overflow-x: auto; max-height: 360px; overflow-y: auto; }
+  .tbl table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  .tbl th { text-align: left; color: var(--muted); font-weight: 600; position: sticky; top: 0;
+            background: var(--panel); }
+  .tbl th, .tbl td { border-bottom: 1px solid var(--line); padding: 4px 8px; white-space: nowrap; }
+  .tbl tr.ask { cursor: pointer; } .tbl tr.ask:hover td { background: var(--user); }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
+  .srv { display: flex; align-items: baseline; gap: 8px; font-size: 13px; padding: 3px 0; }
+  .srv .name { min-width: 0; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.online { background: var(--ok); } .dot.offline, .dot.rejected { background: var(--bad); }
+  .srv .meta { display: block; color: var(--muted); font-size: 12px; }
   .msg { padding: 10px 14px; border-radius: 10px; background: var(--panel);
          border: 1px solid var(--line); overflow-wrap: anywhere; }
   .msg.user { background: var(--user); align-self: flex-end; max-width: 80%; white-space: pre-wrap; }
@@ -76,7 +120,7 @@
   button.danger { color: var(--bad); border-color: var(--bad); }
   button:disabled { opacity: .5; cursor: default; }
   footer { background: var(--panel); border-top: 1px solid var(--line); padding: 12px 16px; }
-  #composer { max-width: 900px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end; }
+  #composer { display: flex; gap: 8px; align-items: flex-end; }
   textarea {
     flex: 1; resize: none; min-height: 44px; max-height: 200px; padding: 10px 12px;
     border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
@@ -96,6 +140,18 @@
   <button id="clear"></button>
   <span id="conn"></span>
 </header>
+<div id="layout">
+<section id="dash">
+  <div class="dash-bar">
+    <h2 id="dash-title">Dashboard</h2>
+    <span id="dash-updated"></span>
+    <span class="spacer"></span>
+    <button id="refresh" type="button">Refresh</button>
+  </div>
+  <div id="cards"></div>
+</section>
+<section id="chat">
+<div id="chat-title"></div>
 <main id="scroll"><div id="log"></div></main>
 <footer>
   <form id="composer">
@@ -104,6 +160,8 @@
     <button id="stop" class="danger" type="button" hidden></button>
   </form>
 </footer>
+</section>
+</div>
 <script>
 "use strict";
 // The token comes in the URL once, then stays in this tab only (sessionStorage).
@@ -113,7 +171,7 @@ const token = sessionStorage.getItem("hfv-token") || "";
 history.replaceState(null, "", location.pathname);  // keep the token out of the address bar
 const $ = (id) => document.getElementById(id);
 const log = $("log"), scroll = $("scroll"), input = $("input");
-let L = {}, busy = false, servers = [], active = null, thinking = null;
+let L = {}, busy = false, servers = [], active = null, thinking = null, dash = null;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
@@ -170,6 +228,106 @@ function renderState(s) {
   mode.className = "badge " + (cur && cur.production ? "prod" : "test");
   $("usage").textContent = s.usage;
   setBusy(s.busy);
+  renderDash();
+}
+function fmt(template, values) {
+  return (template || "").replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
+}
+function level(label) {
+  const t = String(label).toLowerCase();
+  if (/(err|ko|fail|abort|échec|echec|off|down)/.test(t)) return "lvl-bad";
+  if (/(run|cours|exec|start)/.test(t)) return "lvl-run";
+  if (/(wait|attente|hold|susp|pause|warn)/.test(t)) return "lvl-warn";
+  if (/(^ok|ok$|success|termin|finish|done|^on$|up)/.test(t)) return "lvl-ok";
+  return "lvl-none";
+}
+function num(n) { return Number.isInteger(n) ? String(n) : n.toFixed(1); }
+function card(title, cls) {
+  const c = el("div", "card" + (cls ? " " + cls : ""));
+  const h = el("h3", "", title);
+  c.appendChild(h);
+  return [c, h];
+}
+function healthCard() {
+  const [c] = card(L.dash_health || "Servers");
+  for (const srv of servers) {
+    const row = el("div", "srv");
+    const name = el("div", "name", srv.label);
+    const meta = [srv.status_text, srv.mode, srv.vtom_version && "VTOM " + srv.vtom_version]
+      .filter(Boolean).join(" · ");
+    name.appendChild(el("span", "meta", meta));
+    row.append(el("span", "dot " + srv.status), name);
+    if (srv.reason) row.title = srv.reason;
+    c.appendChild(row);
+  }
+  return c;
+}
+function widgetCard(w) {
+  const [c, h] = card(w.title, w.kind === "table" ? "wide" : "");
+  if (!w.ok) {
+    c.classList.add("err");
+    c.appendChild(el("div", "err-text", (L.error || "Error:") + " " + w.error));
+    return c;
+  }
+  if (w.kind === "ratio") {
+    const {value, total} = w.data;
+    const lvl = total > 0 && value >= total ? "lvl-ok" : value === 0 && total > 0 ? "lvl-bad" : "lvl-warn";
+    const big = el("div", "big " + lvl, num(value));
+    big.appendChild(el("small", "", " / " + num(total)));
+    const bar = el("div", "bar"), fill = el("div", lvl);
+    fill.style.width = (total > 0 ? Math.min(100, (100 * value) / total) : 0) + "%";
+    bar.appendChild(fill);
+    c.append(big, bar);
+  } else if (w.kind === "counters") {
+    const chips = el("div", "chips");
+    for (const [label, count] of w.data) {
+      const chip = el("div", "chip");
+      chip.append(el("b", level(label), num(count)), el("span", "", label));
+      chips.appendChild(chip);
+    }
+    c.appendChild(chips);
+  } else {
+    const {columns, rows, total} = w.data;
+    h.appendChild(el("span", "count",
+      rows.length < total ? fmt(L.dash_rows, {shown: rows.length, total}) : String(total)));
+    const box = el("div", "tbl"), table = el("table"), head = el("tr");
+    for (const col of columns) head.appendChild(el("th", "", col));
+    table.appendChild(head);
+    for (const row of rows) {
+      const tr = el("tr", w.ask ? "ask" : "");
+      for (const col of columns) {
+        const td = el("td", "", row[col] ?? "");
+        if (/status|statut|state|état|etat/i.test(col)) td.className = level(row[col] ?? "");
+        tr.appendChild(td);
+      }
+      if (w.ask) tr.onclick = () => {
+        input.value = fmt(w.ask, row); input.focus();
+        input.dispatchEvent(new Event("input"));
+      };
+      table.appendChild(tr);
+    }
+    box.appendChild(table);
+    c.appendChild(box);
+    if (w.ask && rows.length) c.appendChild(el("div", "hint", L.dash_ask_hint));
+  }
+  return c;
+}
+function renderDash() {
+  const cards = $("cards");
+  cards.textContent = "";
+  if (servers.length) cards.appendChild(healthCard());
+  if (!dash) return;
+  if (!dash.server) {
+    const [c] = card(L.dash_title); c.appendChild(el("div", "hint", L.dash_no_server));
+    cards.appendChild(c);
+  } else if (!dash.widgets.length && !dash.loading) {
+    const [c] = card(L.dash_title, "wide"); c.appendChild(el("div", "hint", L.dash_empty));
+    cards.appendChild(c);
+  }
+  for (const w of dash.widgets) cards.appendChild(widgetCard(w));
+  $("dash-updated").textContent = dash.loading ? L.dash_loading
+    : dash.updated ? fmt(L.dash_updated, {time: dash.updated, seconds: dash.refresh_s}) : "";
+  $("refresh").disabled = !!dash.loading;
 }
 function renderApproval(ev) {
   const box = el("div", "msg approval" + (ev.production ? " prod" : ""));
@@ -201,9 +359,12 @@ function handle(ev) {
       input.placeholder = L.web_placeholder; $("send").textContent = L.web_send;
       $("stop").textContent = L.web_stop; $("clear").textContent = L.web_clear;
       $("export").textContent = L.web_export;
+      $("dash-title").textContent = L.dash_title; $("refresh").textContent = L.dash_refresh;
+      $("chat-title").textContent = L.dash_chat;
       log.textContent = ""; thinking = null;
       break;
     case "state": renderState(ev); break;
+    case "dashboard": dash = ev; renderDash(); break;
     case "clear": log.textContent = ""; thinking = null; setBusy(busy); break;
     case "user": add(el("div", "msg user", ev.text)); break;
     case "answer": {
@@ -261,6 +422,7 @@ input.addEventListener("input", () => {
   input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 200) + "px";
 });
 $("stop").onclick = () => post("/api/cancel");
+$("refresh").onclick = () => post("/api/dashboard/refresh");
 $("export").onclick = async () => {
   const r = await fetch("/api/export", {headers: {"X-HFV-Token": token}});
   if (!r.ok) { add(el("div", "msg error", (L.error || "Error:") + " " + r.statusText)); return; }

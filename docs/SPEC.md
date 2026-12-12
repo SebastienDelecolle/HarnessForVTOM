@@ -74,6 +74,7 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 | `web` | Local web interface (§10.4) | `agent`, `config`, `i18n` |
 | `evaluation` | Evaluation scenarios and checks (§11.1) | `agent`, `config`, `contract`, `llm`, `mcp_manager` |
 | `report` | Session record and Markdown report (§9.3) | `i18n`, `masking` |
+| `dashboard` | Dashboard widgets (§10.5) | `config`, `mcp_manager` |
 
 **Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`.
 
@@ -151,7 +152,12 @@ audit:
 ui:
   language: en                          # en | fr: language of the CLI messages
   color: true
+
+dashboard:
+  refresh_s: 60                         # web dashboard refresh, seconds (minimum 10)
 ```
+
+Each server can also have a `dashboard` list of widgets (§10.5).
 
 ### 3.4 Validation rules
 
@@ -374,7 +380,7 @@ One JSON object per line. Fields:
 | `ts` | ISO 8601 timestamp, UTC |
 | `session_id` | UUID per session |
 | `os_user` | Operating-system user name |
-| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `report_export`, `error`, `session_end` |
+| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `report_export`, `dashboard_error`, `error`, `session_end` |
 | `server_id` | Active server id |
 | `server_mode` | Mode of the active server |
 | `model` | LLM model string |
@@ -388,6 +394,7 @@ One JSON object per line. Fields:
 | `tokens_before`, `tokens_after`, `budget`, `dropped_turns`, `removed_results` | History trimming (`context_trim`) |
 | `purpose` | `summary` for the summary request on server switch (`llm_request`) |
 | `previous_server_id`, `summary` | Previous server and summary kept (`server_switch`) |
+| `widget`, `error` | Dashboard widget in error (`dashboard_error`) |
 | `file`, `masked` | Report file (`null` for a web download) and masking (`report_export`) |
 
 The audit log **never** contains LLM API keys or MCP authentication headers.
@@ -460,6 +467,7 @@ Each trim writes a `context_trim` audit record and shows a notice to the user.
 | `hfv check` | Validate config, env variables, LLM capability, server contracts |
 | `hfv web [--server ID] [--port N]` | Start the local web interface (§10.4) |
 | `hfv eval [PATHS] [--model M] [--repeat N]` | Run the evaluation scenarios (§11.1) |
+| `hfv dashboard [--server ID]` | Run the dashboard widgets once (§10.5) |
 | `hfv --version` | Show version |
 
 Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
@@ -501,6 +509,23 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 - The page uses no external resource (no CDN). It works without Internet access.
 - **Export** downloads the session report (§9.3) from `GET /api/export` (token required).
 - Ctrl+C in the terminal stops the server and closes the session.
+
+### 10.5 Dashboard
+
+The web page shows a VTOM dashboard on the left and the chat on the right.
+
+- A built-in card shows each server: status, mode, VTOM version.
+- The other cards are **widgets** of the active server, from `mcp_servers[].dashboard`. Each widget has `id`, `title`, `kind`, `tool`, `arguments`, and optional `path`, `columns`, `ask`, `max_rows`.
+- A widget runs one MCP tool call **without the LLM**. The result must be JSON. `path` selects a part of it (dotted, numbers for list items).
+- Kinds and data:
+  - `ratio`: `{"value": N, "total": M}` or `[N, M]`. Example: engines ON / engines.
+  - `counters`: `{"label": N, ...}` or `[{"status": ..., "count": N}, ...]`. Example: jobs per status.
+  - `table`: a list of objects. `columns` selects the keys. A click on a row with `ask` puts the question in the chat input, with `{key}` replaced by the row value. The user sends it.
+- All widgets of the active server run in parallel at start, every `dashboard.refresh_s` seconds, on **Refresh** (`POST /api/dashboard/refresh`), after a server change and after each chat answer.
+- Widget queries come from the configuration file, written by the operator. They run **without approval, in every mode**, because no LLM writes them. They **must only read** VTOM data: the harness cannot check JavaScript code.
+- Widget results are not sent to the LLM and are not masked.
+- Audit: a `dashboard_error` record (`widget`, `error`) when the error of a widget appears or changes. Successful refreshes are not audited.
+- `hfv dashboard [--server ID]` runs the widgets once in the terminal and shows their data or errors. Exit code 2 if a widget fails.
 
 ---
 

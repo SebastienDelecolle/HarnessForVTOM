@@ -96,7 +96,7 @@ hfv servers
 hfv web            # local web interface in the browser
 ```
 
-`hfv web` opens a page on `http://127.0.0.1:8765`. It listens on this computer only and needs the random token in the start URL. Options: `--port`, `--server`, `--no-browser`. Ctrl+C in the terminal stops it.
+`hfv web` opens a page on `http://127.0.0.1:8765`: a VTOM dashboard (engines, agents, jobs per status, jobs in error...) next to the chat. The widgets are queries in the configuration file; see [docs/DASHBOARD.md](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/docs/DASHBOARD.md). `hfv dashboard` tests them in the terminal. The page listens on this computer only and needs the random token in the start URL. Options: `--port`, `--server`, `--no-browser`. Ctrl+C in the terminal stops it.
 
 In a chat session: `/use <id>`, `/servers`, `/usage`, `/export`, `/clear`, `/help`, `/exit`. Ctrl+C stops the current answer.
 

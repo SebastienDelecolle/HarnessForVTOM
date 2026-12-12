@@ -1,0 +1,133 @@
+"""Dashboard widgets (SPEC §10.5).
+
+Each widget runs one tool call on a VTOM MCP server, without the LLM, and converts
+the JSON result to a simple shape for display. The queries come from the
+configuration file: the operator writes them and they must only read data."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from typing import Any
+
+from .config import WidgetConfig
+from .mcp_manager import MCPManager
+
+TEXT_CELL_CHARS = 200
+
+
+class WidgetError(Exception):
+    """The result of a widget query has not the expected shape."""
+
+
+@dataclass
+class WidgetResult:
+    id: str
+    title: str
+    kind: str
+    ok: bool
+    data: Any = None
+    """ratio: {value, total}; counters: [[label, number], ...]; table: {columns, rows}."""
+    error: str | None = None
+    ask: str | None = None
+    updated: str = field(default_factory=lambda: datetime.now().astimezone().strftime("%H:%M:%S"))
+    duration_ms: int = 0
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def extract(value: Any, path: str | None) -> Any:
+    """Follow a dotted path in a JSON value. Numbers select list items."""
+    if not path:
+        return value
+    for part in path.split("."):
+        if isinstance(value, dict) and part in value:
+            value = value[part]
+        elif isinstance(value, list) and part.isdigit() and int(part) < len(value):
+            value = value[int(part)]
+        else:
+            raise WidgetError(f"path '{path}': '{part}' not found")
+    return value
+
+
+def _number(value: Any, name: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise WidgetError(f"'{name}' must be a number, got {json.dumps(value)[:60]}")
+    return value
+
+
+def shape(widget: WidgetConfig, value: Any) -> Any:
+    """Check and convert the data for the widget kind."""
+    if widget.kind == "ratio":
+        if isinstance(value, list | tuple) and len(value) == 2:
+            value = {"value": value[0], "total": value[1]}
+        if not isinstance(value, dict) or "value" not in value or "total" not in value:
+            raise WidgetError('ratio: expected {"value": N, "total": M}')
+        return {
+            "value": _number(value["value"], "value"),
+            "total": _number(value["total"], "total"),
+        }
+    if widget.kind == "counters":
+        if isinstance(value, list):  # [{"label"|"status": ..., "count": N}, ...]
+            pairs = []
+            for item in value:
+                if not isinstance(item, dict) or "count" not in item:
+                    raise WidgetError(
+                        'counters: expected {"label": N} or [{"status": ..., "count": N}]'
+                    )
+                label = item.get("label", item.get("status", item.get("name", "?")))
+                pairs.append([str(label), _number(item["count"], "count")])
+            return pairs
+        if not isinstance(value, dict):
+            raise WidgetError('counters: expected {"label": N}')
+        return [[str(k), _number(v, str(k))] for k, v in value.items()]
+    # table
+    if isinstance(value, dict):
+        value = [value]
+    if not isinstance(value, list):
+        raise WidgetError("table: expected a list of objects")
+    rows = [r if isinstance(r, dict) else {"value": r} for r in value]
+    columns = widget.columns or (list(rows[0]) if rows else [])
+    out_rows = []
+    for row in rows[: widget.max_rows]:
+        out_rows.append({c: _cell(row.get(c)) for c in {*columns, *row}})
+    return {"columns": columns, "rows": out_rows, "total": len(rows)}
+
+
+def _cell(value: Any) -> str:
+    text = "" if value is None else value if isinstance(value, str) else json.dumps(value)
+    return text if len(text) <= TEXT_CELL_CHARS else text[: TEXT_CELL_CHARS - 1] + "…"
+
+
+def parse(widget: WidgetConfig, text: str) -> Any:
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError:
+        raise WidgetError(f"the result is not JSON: {text[:120]}") from None
+    return shape(widget, extract(value, widget.path))
+
+
+async def run_widget(mcp: MCPManager, server_id: str, widget: WidgetConfig) -> WidgetResult:
+    started = time.monotonic()
+    result = WidgetResult(widget.id, widget.title, widget.kind, ok=False, ask=widget.ask)
+    is_error, text = await mcp.call_tool(widget.tool, widget.arguments, server_id=server_id)
+    result.duration_ms = int((time.monotonic() - started) * 1000)
+    if is_error:
+        result.error = text[:300] or "tool error"
+        return result
+    try:
+        result.data = parse(widget, text)
+        result.ok = True
+    except WidgetError as exc:
+        result.error = str(exc)
+    return result
+
+
+async def refresh(mcp: MCPManager, server_id: str) -> list[WidgetResult]:
+    """Run all widgets of a server in parallel."""
+    widgets = mcp.servers[server_id].config.dashboard
+    return list(await asyncio.gather(*(run_widget(mcp, server_id, w) for w in widgets)))

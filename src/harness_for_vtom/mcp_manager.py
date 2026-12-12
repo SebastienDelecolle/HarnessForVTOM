@@ -316,12 +316,14 @@ class MCPManager:
         self._active = server_id
         return state
 
-    async def call_tool(self, name: str, arguments: dict[str, Any]) -> tuple[bool, str]:
-        """Call a tool on the active server. Return (is_error, text).
+    async def call_tool(
+        self, name: str, arguments: dict[str, Any], *, server_id: str | None = None
+    ) -> tuple[bool, str]:
+        """Call a tool on the active server, or on server_id. Return (is_error, text).
 
         Transport and protocol failures are returned as errors, not raised, so the
         agent can report them to the LLM."""
-        state = self.active
+        state = self.active if server_id is None else self.servers[server_id]
         conn = self._connections.get(state.config.id)
         if conn is None or conn.session is None or state.status is not ServerStatus.ONLINE:
             return True, f"server {state.config.label} is {state.status}: {state.reason or ''}"

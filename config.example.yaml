@@ -21,6 +21,26 @@ mcp_servers:
       X-API-KEY: HFV_VTOM_TOKEN
     mode: autonomous
     enabled: false
+    dashboard:                          # widgets of hfv web (docs/DASHBOARD.md); queries must only read
+      - id: engines
+        title: "Engines ON"
+        kind: ratio                     # code returns {value: N, total: M}
+        tool: vtom_execute
+        arguments:
+          code: |
+            // Adapt the operation names to your VTOM API (ask the assistant, or use vtom_search).
+            const engines = await vtom.listEngines();
+            return { value: engines.filter(e => e.status === "ON").length, total: engines.length };
+      - id: jobs_in_error
+        title: "Jobs in error"
+        kind: table                     # code returns a list of objects
+        tool: vtom_execute
+        arguments:
+          code: |
+            const jobs = await vtom.listJobs({ status: "ERROR" });
+            return jobs.map(j => ({ env: j.environment, app: j.application, job: j.name, status: j.status }));
+        columns: [env, app, job, status]
+        ask: "Why is job {job} of application {app} in {env} in error?"
 
   - id: vtom_prod
     label: "VTOM Production"
@@ -64,3 +84,6 @@ audit:
 ui:
   language: en                         # en | fr: language of the CLI messages
   color: true
+
+dashboard:
+  refresh_s: 60                        # web dashboard refresh interval (minimum 10)

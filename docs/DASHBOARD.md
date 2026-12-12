@@ -1,0 +1,74 @@
+# Web dashboard
+
+`hfv web` shows a VTOM dashboard on the left and the assistant on the right.
+The dashboard of the active server refreshes every `dashboard.refresh_s` seconds (default 60).
+
+> **WARNING:** widget queries run without approval, in every mode, also `read_only`.
+> Write queries that **only read** VTOM data. The harness cannot check JavaScript code.
+
+## Widget kinds
+
+| Kind | Data that the query returns | Example |
+|---|---|---|
+| `ratio` | `{"value": N, "total": M}` | Engines ON / engines, agents OK / agents |
+| `counters` | `{"OK": 412, "ERROR": 3}` or `[{"status": "OK", "count": 412}]` | Jobs per status |
+| `table` | `[{"job": "BACKUP_DB", "status": "ERROR"}, ...]` | Jobs in error, jobs running |
+
+Colours: status names that contain `error`, `ko`, `fail` show in red; `running`, `en cours` in blue;
+`waiting`, `hold`, `suspendu` in orange; `ok`, `terminé`, `on` in green.
+
+## Configuration
+
+Add a `dashboard` list to a server in the configuration file:
+
+```yaml
+mcp_servers:
+  - id: vtom_prod
+    label: "VTOM Production"
+    transport: http
+    url: http://192.168.1.103:3000/mcp
+    headers_env:
+      Authorization: HFV_VTOM_PROD_AUTH
+    mode: supervised
+    dashboard:
+      - id: engines                 # unique in the server, [a-z0-9_]
+        title: "Moteurs ON"
+        kind: ratio
+        tool: vtom_execute          # Code Mode; a classic server uses its read tools
+        arguments:
+          code: |
+            const engines = await vtom.listEngines();
+            return { value: engines.filter(e => e.status === "ON").length, total: engines.length };
+      - id: jobs_in_error
+        title: "Jobs en erreur"
+        kind: table
+        tool: vtom_execute
+        arguments:
+          code: |
+            const jobs = await vtom.listJobs({ status: "ERROR" });
+            return jobs.map(j => ({ env: j.environment, app: j.application, job: j.name }));
+        path: null                  # optional: dotted path to the data, e.g. result.items
+        columns: [env, app, job]    # optional: keys to show
+        ask: "Pourquoi le job {job} de l'application {app} en {env} est-il en erreur ?"
+        max_rows: 50
+
+dashboard:
+  refresh_s: 60
+```
+
+The operation names above (`listEngines`, `listJobs`) are **examples**. Use the names of your VTOM API.
+
+## Write the queries with the assistant
+
+1. Start `hfv chat` on the server.
+2. Ask, for example: *Écris le code vtom_execute qui retourne `{ value, total }` : le nombre de moteurs ON et le nombre total de moteurs. Exécute-le pour vérifier.*
+3. The assistant searches the API (`vtom_search`, `vtom_schema`), then runs the code. Approve the call if the mode asks for it.
+4. Copy the code that works into the `code` field of the widget.
+5. Check every widget in the terminal:
+   ```bash
+   hfv dashboard --server vtom_prod
+   ```
+6. Fix each widget marked `error`, then start `hfv web`.
+
+Suggested widgets: engines ON / total (`ratio`), agents OK / total (`ratio`), jobs per status (`counters`),
+jobs in error (`table` with `ask`), jobs running (`table`).

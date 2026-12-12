@@ -583,13 +583,68 @@ async def _web(
         console.print(f"[dim]{_t('web_stop_hint')}[/]")
         if open_browser:
             webbrowser.open(url)
-        await uv_server.serve()
-        state.cancel_turn()
+        state.start_dashboard()
+        try:
+            await uv_server.serve()
+        finally:
+            state.stop_dashboard()
+            state.cancel_turn()
     finally:
         if session.agent.usage.requests:
             err.print(f"[dim]{escape(_usage_text(session.agent))}[/]")
         await session.close()
     return int(ExitCode.OK)
+
+
+@app.command("dashboard")
+def dashboard_(
+    server: ServerOpt = None,
+    config: ConfigOpt = None,
+    no_color: NoColorOpt = False,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Run the dashboard widgets of a server once and show their data (no LLM).
+
+    Use it to write and check the widget queries of the configuration file."""
+    cfg = _setup(config, no_color=no_color, verbose=verbose)
+    _run(_dashboard(cfg, server))
+
+
+async def _dashboard(cfg: HarnessConfig, server: str | None) -> int:
+    from .dashboard import refresh
+
+    wanted = server or cfg.default_server
+    if wanted is None:
+        err.print(f"[bold red]{_t('error')}[/] {_t('no_server_selected')}")
+        return int(ExitCode.CONFIG)
+    check_env_vars(cfg)
+    mcp = MCPManager(cfg, retry_interval_s=None)
+    with err.status(_t("connecting")):
+        await mcp.connect_all()
+    try:
+        try:
+            state = mcp.use(wanted)
+        except NoServerError as exc:
+            err.print(f"[bold red]{_t('error')}[/] {escape(str(exc))}")
+            return int(ExitCode.NO_SERVER)
+        if not state.config.dashboard:
+            console.print(_t("dash_empty"), markup=False)
+            return int(ExitCode.CONFIG)
+        results = await refresh(mcp, wanted)
+    finally:
+        await mcp.close()
+    for result in results:
+        mark = "[green]ok[/]" if result.ok else "[red]error[/]"
+        console.print(
+            f"{mark} [bold]{escape(result.id)}[/] {escape(result.title)} "
+            f"[dim]({result.kind}, {result.duration_ms} ms)[/]"
+        )
+        if result.ok:
+            text = json.dumps(result.data, ensure_ascii=False)
+            console.print(f"   {escape(text[:500])}", highlight=False)
+        else:
+            console.print(f"   [red]{escape(result.error or '')}[/]")
+    return int(ExitCode.OK if all(r.ok for r in results) else ExitCode.CONFIG)
 
 
 @app.command()
