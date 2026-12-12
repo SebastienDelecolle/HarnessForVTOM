@@ -1,0 +1,54 @@
+# Harness for VTOM - example configuration
+# Copy to hfv.yaml. Never write secrets here: *_env fields hold environment variable NAMES.
+
+llm:
+  model: mistral/mistral-large-latest   # any LiteLLM model string, e.g. anthropic/..., openai/..., ollama/...
+  api_base: null                        # required for ollama, vllm, openai-compatible servers
+  api_key_env: HFV_LLM_API_KEY          # null for local models without key
+  temperature: 0.1
+  max_tokens: 4096
+  timeout_s: 120
+  force_unknown_model: false
+
+mcp_servers:
+  - id: vtom_prod
+    label: "VTOM Production"
+    transport: http
+    url: https://mcp-vtom-prod.example.local/mcp
+    headers_env:
+      Authorization: HFV_VTOM_PROD_AUTH
+    verify_tls: true
+    mode: read_only
+    enabled: true
+
+  - id: vtom_test
+    label: "VTOM Test"
+    transport: stdio
+    command: ["vtom-mcp-server", "--config", "./vtom-test.yaml"]
+    env_passthrough: [VTOM_USER, VTOM_PASSWORD]
+    mode: supervised
+    enabled: true
+
+default_server: vtom_test
+
+agent:
+  max_tool_iterations: 10
+  max_tool_result_chars: 20000
+  on_server_switch: clear
+
+masking:
+  enabled: true
+  builtin: [ipv4, ipv6, email, hostname_fqdn]
+  custom:
+    - name: internal_host
+      pattern: '\bsrv-[a-z0-9-]+\b'
+      placeholder: HOST
+
+audit:
+  enabled: true
+  path: ./logs/audit.jsonl
+  store_unmasked: true
+
+ui:
+  language: en
+  color: true

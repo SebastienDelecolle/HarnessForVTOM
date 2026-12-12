@@ -1,0 +1,426 @@
+# Harness for VTOM — Technical Specification
+
+- **Status:** Draft 0.1
+- **Licence:** Apache 2.0
+- **Language:** Python 3.11+
+
+> Harness for VTOM is an independent open-source project. It is **not affiliated with, endorsed by, or supported by Absyss**. "Visual TOM" and "VTOM" are trademarks of Absyss.
+
+---
+
+## 1. Purpose
+
+Harness for VTOM is a command-line AI agent for VTOM operators.
+
+- It connects to **one or more external VTOM MCP servers**.
+- It uses **any LLM** that LiteLLM supports and that supports function calling.
+- It enforces safety rules **in code**, not in prompts.
+
+### 1.1 In scope (v1)
+
+- CLI interface (one-shot and interactive).
+- Multiple MCP server connections, one **active server** at a time.
+- LLM provider selection through configuration.
+- Safety guards per server (`read_only`, `supervised`, `autonomous`).
+- Reversible data masking before data goes to the LLM.
+- JSONL audit log.
+
+### 1.2 Out of scope (v1)
+
+- An MCP server implementation. The harness contains **only the client side**.
+- MCP servers that are not VTOM servers.
+- LLMs without native function calling.
+- Web, Teams or other interfaces.
+
+---
+
+## 2. Architecture
+
+```
+┌────────────────────────────────────────────────┐
+│ CLI (Typer + prompt_toolkit + Rich)            │
+└───────────────────────┬────────────────────────┘
+                        │
+┌───────────────────────▼────────────────────────┐
+│ Agent loop                                     │
+│  ├─ Guards      (tool tiers, modes, approval)  │
+│  ├─ Masking     (reversible, both directions)  │
+│  └─ Audit       (JSONL)                        │
+└──────────┬──────────────────────────┬──────────┘
+           │                          │
+┌──────────▼──────────┐   ┌───────────▼──────────┐
+│ LLM adapter         │   │ MCP manager          │
+│ (LiteLLM only here) │   │ (N connections,      │
+└──────────┬──────────┘   │  1 active server)    │
+           │              └───┬───────┬──────┬───┘
+  Any provider with           │       │      │
+  function calling        VTOM MCP  VTOM MCP  ...
+                          (PROD)   (TEST)
+```
+
+### 2.1 Module boundaries
+
+| Module | Responsibility | May import |
+|---|---|---|
+| `config` | Load and validate the YAML configuration | — |
+| `llm` | Wrap LiteLLM. Normalise errors and responses | `config`, `errors` |
+| `mcp_manager` | Open connections, check the contract, route tool calls | `config`, `contract`, `errors` |
+| `contract` | Define the VTOM MCP contract and tool tiers | — |
+| `guards` | Decide if a tool call is allowed, needs approval or is denied | `config`, `contract` |
+| `masking` | Mask and unmask sensitive values | `config` |
+| `audit` | Write audit records | `config` |
+| `agent` | Run the conversation loop | all of the above |
+| `cli` | User interface | `agent`, `config` |
+
+**Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`.
+
+---
+
+## 3. Configuration
+
+### 3.1 Location
+
+The harness reads the first file found, in this order:
+
+1. Path given with `--config`.
+2. Environment variable `HFV_CONFIG`.
+3. `./hfv.yaml`.
+4. User config directory: `~/.config/harness-for-vtom/config.yaml` (Linux/macOS), `%APPDATA%\harness-for-vtom\config.yaml` (Windows).
+
+### 3.2 Secrets
+
+- The configuration file **never** contains secrets.
+- Secret fields end with `_env`. They hold the **name** of an environment variable.
+- The loader rejects keys named `api_key`, `token`, `password` or `secret` with an explicit error.
+
+### 3.3 Schema
+
+```yaml
+llm:
+  model: mistral/mistral-large-latest   # LiteLLM model string (provider/model)
+  api_base: null                        # required for ollama, vllm, openai-compatible
+  api_key_env: HFV_LLM_API_KEY          # null for local models without key
+  temperature: 0.1
+  max_tokens: 4096
+  timeout_s: 120
+  force_unknown_model: false            # see §4.2
+
+mcp_servers:
+  - id: vtom_prod                       # [a-z0-9_]+, unique
+    label: "VTOM Production"
+    transport: http                     # http | stdio
+    url: https://mcp-vtom-prod.example.local/mcp
+    headers_env:                        # header name -> env var name
+      Authorization: HFV_VTOM_PROD_AUTH
+    verify_tls: true
+    mode: read_only                     # read_only | supervised | autonomous
+    enabled: true
+
+  - id: vtom_test
+    label: "VTOM Test"
+    transport: stdio
+    command: ["vtom-mcp-server", "--config", "./vtom-test.yaml"]
+    env_passthrough: [VTOM_USER, VTOM_PASSWORD]
+    mode: supervised
+    enabled: true
+
+default_server: vtom_test               # optional
+
+agent:
+  max_tool_iterations: 10
+  max_tool_result_chars: 20000
+  on_server_switch: clear               # clear (v1 only)
+
+masking:
+  enabled: true
+  builtin: [ipv4, ipv6, email, hostname_fqdn]
+  custom:
+    - name: internal_host
+      pattern: '\bsrv-[a-z0-9-]+\b'
+      placeholder: HOST
+
+audit:
+  enabled: true
+  path: ./logs/audit.jsonl
+  store_unmasked: true                  # audit file stays local
+
+ui:
+  language: en
+  color: true
+```
+
+### 3.4 Validation rules
+
+| Rule | Error if violated |
+|---|---|
+| `mcp_servers[].id` unique | Startup refused |
+| `default_server` matches an enabled server id | Startup refused |
+| `transport: http` requires `url` | Startup refused |
+| `transport: stdio` requires `command` | Startup refused |
+| `mode` in allowed values | Startup refused |
+| Every `*_env` variable exists at startup | Startup refused, variable name shown, value never shown |
+| Custom masking `pattern` compiles | Startup refused |
+
+---
+
+## 4. LLM layer
+
+### 4.1 Adapter
+
+- Use `litellm.acompletion` with the `tools` parameter (OpenAI tool format).
+- Convert MCP tool definitions to OpenAI tool format in the adapter.
+- Normalise all provider errors to `LLMError` subclasses: `LLMAuthError`, `LLMRateLimitError`, `LLMTimeoutError`, `LLMBadToolCallError`.
+- Pin dependencies with `uv.lock` (exact versions and hashes).
+
+### 4.2 Function-calling check
+
+At startup:
+
+1. Call `litellm.supports_function_calling(model=...)`.
+2. If the result is `True`: continue.
+3. If the result is `False` or unknown, and `force_unknown_model` is `false`: stop with exit code **3** and this message:
+   `Model <name> does not declare function calling support. Harness for VTOM requires it.`
+4. If `force_unknown_model` is `true` (or `--force` on the CLI): continue and show a **warning** on every session start.
+
+---
+
+## 5. MCP layer
+
+### 5.1 Connections
+
+- Each enabled server gets one connection, opened at startup **in parallel**.
+- A failed connection marks the server **offline**. Other servers stay usable.
+- The manager retries offline servers every 60 s (configurable later).
+- Transports: Streamable HTTP and stdio.
+
+### 5.2 Active server (option B)
+
+- Exactly **one** server is active at a time.
+- Only the active server's tools are sent to the LLM.
+- Tool names are sent **without prefix** to the LLM.
+- Audit records always carry the server `id`.
+
+Selection order at startup:
+
+1. `--server <id>` CLI option.
+2. `default_server` from configuration.
+3. Interactive mode: ask the user. One-shot mode: exit code **2**.
+
+On `/use <id>`:
+
+1. Refuse if the server is offline or unknown.
+2. Clear the conversation history (`on_server_switch: clear`).
+3. Reload the tool list.
+4. Show: `Active server: <label> (<mode>)`.
+
+### 5.3 VTOM MCP contract
+
+A server is accepted **only if** it satisfies the contract. This is how the harness enforces "VTOM only".
+
+**Contract version:** `1.0`
+
+#### Required tools
+
+| Tool | Tier | Purpose | Main inputs |
+|---|---|---|---|
+| `get_server_info` | read | Return contract and VTOM versions | — |
+| `list_environments` | read | List VTOM environments | — |
+| `list_applications` | read | List applications | `environment` |
+| `list_jobs` | read | List jobs with status | `environment`, `application?`, `status?`, `name_filter?`, `limit?` |
+| `get_job` | read | Return a job definition | `environment`, `application`, `job` |
+| `get_job_log` | read | Return job output (stdout/stderr) | `environment`, `application`, `job`, `max_lines?` |
+
+`get_server_info` must return JSON with at least:
+
+```json
+{
+  "contract": "vtom-mcp",
+  "contract_version": "1.0",
+  "vtom_version": "7.3",
+  "server_name": "example-vtom-mcp",
+  "server_version": "0.1.0"
+}
+```
+
+#### Optional tools (action tier)
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `rerun_job` | action | Restart a job |
+| `hold_job` | action | Put a job on hold |
+| `release_job` | action | Release a held job |
+
+#### Acceptance check
+
+1. Call `list_tools`.
+2. Check that all required tools exist.
+3. Call `get_server_info`.
+4. Check `contract == "vtom-mcp"` and the major version of `contract_version` equals the harness's major version.
+5. If any check fails: mark the server **rejected**, show the reason, do not expose its tools.
+
+#### Unknown tools
+
+A server may expose extra tools. The harness treats every tool **not listed in the contract** as **action tier**. Rationale: deny by default.
+
+MCP tool annotations (`readOnlyHint`, `destructiveHint`) are **informative only**. The harness never lowers a tier based on them.
+
+---
+
+## 6. Guards
+
+### 6.1 Decision table
+
+| Tool tier | `read_only` | `supervised` | `autonomous` |
+|---|---|---|---|
+| read | allow | allow | allow |
+| action | **deny** | **ask user** | allow |
+
+- A denied call returns an error message to the LLM: `Tool <name> is not allowed in read_only mode on server <label>.`
+- The mode is set **only** in configuration. No runtime command changes it.
+
+### 6.2 Approval prompt
+
+The prompt shows, in this order:
+
+1. Server label and mode, in **bold** and colour (red for servers whose id or label contains `prod`).
+2. Tool name.
+3. Arguments, **unmasked** (the user sees real values).
+4. Choice: `[y] approve once` / `[n] deny`.
+
+No "approve all" option in v1. In one-shot mode without a TTY, every "ask user" decision becomes **deny**.
+
+### 6.3 Argument validation
+
+Before any call:
+
+1. Validate the arguments against the tool's JSON Schema.
+2. Reject on failure and return the validation error to the LLM.
+
+---
+
+## 7. Masking
+
+### 7.1 Data flow
+
+```
+user input ──mask──► LLM
+tool result ──mask──► LLM
+LLM tool call args ──unmask──► guards / approval / MCP server
+LLM final answer ──unmask──► terminal
+```
+
+### 7.2 Rules
+
+- Placeholders have the form `<TYPE_N>`, for example `<HOST_1>`, `<IP_3>`.
+- The same real value always maps to the same placeholder **within one session**.
+- The mapping lives **in memory only**. It is cleared on server switch and session end.
+- Built-in types: `ipv4`, `ipv6`, `email`, `hostname_fqdn`.
+- Custom rules: regular expression + placeholder type.
+- Matching order: custom rules first, then built-in rules. Longest match wins.
+
+### 7.3 Limits (documented to users)
+
+- Masking reduces exposure. It does not guarantee that no sensitive data reaches the LLM.
+- Job and application names are **not** masked by default. The LLM needs them to call tools.
+
+---
+
+## 8. Audit
+
+One JSON object per line. Fields:
+
+| Field | Description |
+|---|---|
+| `ts` | ISO 8601 timestamp, UTC |
+| `session_id` | UUID per session |
+| `os_user` | Operating-system user name |
+| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `error`, `session_end` |
+| `server_id` | Active server id |
+| `server_mode` | Mode of the active server |
+| `model` | LLM model string |
+| `tool` | Tool name (tool events) |
+| `arguments` | Tool arguments (unmasked if `store_unmasked`) |
+| `decision` | `allow`, `deny`, `approved`, `rejected` |
+| `result_status` | `ok` or `error` |
+| `duration_ms` | Duration of the call |
+
+The audit log **never** contains LLM API keys or MCP authentication headers.
+
+---
+
+## 9. Agent loop
+
+```
+1. Receive user message.
+2. Mask message. Append to history.
+3. Call LLM with history + active server tools.
+4. If the LLM returns text only: unmask, display, stop.
+5. For each tool call:
+   a. Unmask arguments.
+   b. Validate arguments (§6.3).
+   c. Apply guards (§6.1). Ask approval if needed.
+   d. Call MCP tool on the active server.
+   e. Truncate result to max_tool_result_chars.
+   f. Mask result. Append to history.
+   g. Write audit record.
+6. Increase iteration counter. If counter > max_tool_iterations: stop with a message.
+7. Go to step 3.
+```
+
+The system prompt is stored in `src/harness_for_vtom/prompts/system.md` and is versioned with the code.
+
+---
+
+## 10. CLI
+
+### 10.1 Commands
+
+| Command | Description |
+|---|---|
+| `hfv chat [--server ID]` | Start an interactive session |
+| `hfv ask "QUESTION" [--server ID]` | Ask one question, print the answer, exit |
+| `hfv servers` | Show servers: status, contract version, tool count |
+| `hfv check` | Validate config, env variables, LLM capability, server contracts |
+| `hfv --version` | Show version |
+
+Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
+
+### 10.2 Slash commands (interactive mode)
+
+| Command | Action |
+|---|---|
+| `/use <id>` | Change active server (§5.2) |
+| `/servers` | Show servers |
+| `/clear` | Clear history and masking map |
+| `/help` | Show commands |
+| `/exit` | End session |
+
+### 10.3 Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Success |
+| 1 | Unexpected error |
+| 2 | Configuration error or no active server |
+| 3 | LLM not compatible |
+| 4 | No VTOM server available |
+
+---
+
+## 11. Quality and release
+
+- Tests: `pytest`. Unit tests for `config`, `guards`, `masking`, `contract`.
+- Integration tests: a **fake VTOM MCP server** in `tests/fixtures/` that implements the contract with fixed data.
+- Lint: `ruff`. Types: `mypy --strict` on `src/`.
+- Secret scan: `gitleaks` in CI.
+- Release: tag `vX.Y.Z` triggers build and PyPI publication (trusted publishing).
+- Versioning: SemVer. The MCP contract has its own version (§5.3).
+
+---
+
+## 12. Open points for later versions
+
+- Summarise history on server switch (instead of clear).
+- Additional interfaces (web, Teams).
+- Evaluation suite with anonymised real incidents.
+- Optional session export (Markdown report of an investigation).
