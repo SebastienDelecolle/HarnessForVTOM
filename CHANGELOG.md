@@ -7,6 +7,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Favicon: a job chain on the accent colour, inline in the page.
 
 - Starter code for the recommended widgets (except engines) and the job queries, from the `domain_*` and `monitoring_*` operations of the VTOM API in Code Mode. **Add the recommended widgets** tests it first and asks the assistant only when the test fails.
 - Shift handover: **Handover** on the dashboard and `hfv handover --hours 8`. The harness collects the dashboard, the trends, and the alerts, widget errors and actions of the period from the audit log; one LLM request writes the note (situation, incidents, actions, to watch). Copy or download it as Markdown. Audit event `handover`.

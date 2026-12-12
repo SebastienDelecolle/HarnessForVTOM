@@ -77,6 +77,9 @@ async def test_security_checks(tmp_path: Path) -> None:
         page = await client.get("/")
         assert page.status_code == 200
         assert "default-src 'self'" in page.headers["content-security-policy"]
+        # The favicon is inline, so the policy must allow data: images.
+        assert 'rel="icon"' in page.text
+        assert "img-src 'self' data:" in page.headers["content-security-policy"]
         assert (await client.get("/", headers={"Host": "evil.example:8765"})).status_code == 403
         assert (await client.get("/events")).status_code == 403
         bad_token = {"X-HFV-Token": "wrong"}
