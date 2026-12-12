@@ -668,6 +668,83 @@ async def _dashboard(cfg: HarnessConfig, server: str | None) -> int:
 
 
 @app.command()
+def handover(
+    hours: Annotated[
+        int, typer.Option("--hours", min=1, max=48, help="Length of the shift, in hours.")
+    ] = 8,
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help="Write the note to this file.")
+    ] = None,
+    server: ServerOpt = None,
+    config: ConfigOpt = None,
+    no_color: NoColorOpt = False,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Write the shift handover note: state, incidents, actions, open points.
+
+    The harness runs the dashboard widgets once and reads the audit log. The LLM
+    writes the note from these facts, with no tool."""
+    cfg = _setup(config, no_color=no_color, verbose=verbose)
+    _run(_handover(cfg, server, hours, output))
+
+
+async def _handover(cfg: HarnessConfig, server: str | None, hours: int, output: Path | None) -> int:
+    from . import handover as ho
+    from .audit import AuditLog
+    from .dashboard import refresh
+    from .masking import Masker
+    from .trends import TrendStore
+
+    wanted = server or cfg.default_server
+    if wanted is None:
+        err.print(f"[bold red]{_t('error')}[/] {_t('no_server_selected')}")
+        return int(ExitCode.CONFIG)
+    check_env_vars(cfg)
+    mcp = MCPManager(cfg, retry_interval_s=None)
+    with err.status(_t("connecting")):
+        await mcp.connect_all()
+    try:
+        try:
+            state = mcp.use(wanted)
+        except NoServerError as exc:
+            err.print(f"[bold red]{_t('error')}[/] {escape(str(exc))}")
+            return int(ExitCode.NO_SERVER)
+        results = await refresh(mcp, wanted)
+    finally:
+        await mcp.close()
+    server_cfg = state.config
+    messages = Messages(cfg.ui.language)
+    facts = ho.collect(
+        server_id=server_cfg.id,
+        server_label=server_cfg.label,
+        server_mode=server_cfg.mode.value,
+        audit_path=cfg.audit.path,
+        widgets=[r.to_dict() for r in results],
+        trends=TrendStore(cfg.audit.path.parent / "trends.json"),
+        hours=hours,
+    )
+    with err.status(messages("dash_handover_working")):
+        text, response = await ho.write(
+            LLMClient(cfg.llm), facts, messages, Masker.from_config(cfg.masking)
+        )
+    AuditLog(cfg.audit, model=cfg.llm.model).write(
+        "handover",
+        server_id=server_cfg.id,
+        server_mode=server_cfg.mode.value,
+        hours=hours,
+        alerts=len(facts.alerts),
+        actions=len(facts.actions),
+        cost_usd=response.usage.cost_usd,
+    )
+    if output is not None:
+        output.write_text(text, encoding="utf-8")
+        err.print(str(output), markup=False, highlight=False)
+    else:
+        console.print(Markdown(text))
+    return int(ExitCode.OK)
+
+
+@app.command()
 def ask(
     question: str,
     config: ConfigOpt = None,

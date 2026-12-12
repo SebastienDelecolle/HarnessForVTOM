@@ -313,6 +313,17 @@
   .jobsearch input { width: 220px; height: 32px; padding: 0 10px 0 30px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
   .jobsearch input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   @container (max-width: 560px) { .jobsearch { order: 5; flex-basis: 100%; } .jobsearch input { width: 100%; } }
+  .sheet .tools select { height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--text); font: inherit; }
+  .doc { padding: 16px 22px 20px; max-width: 78ch; font-size: 14px; line-height: 1.55; }
+  .doc h1 { font: 600 19px/1.3 var(--font-display); margin: 0 0 4px; }
+  .doc h1 + p { color: var(--muted); margin-top: 0; font-size: 13px; }
+  .doc h2 { font-size: 14px; margin: 22px 0 6px; padding-top: 14px; border-top: 1px solid var(--line); color: var(--muted); }
+  .doc h3 { font-size: 13px; margin: 14px 0 4px; }
+  .doc ul { padding-left: 20px; margin: 4px 0 10px; } .doc li { margin: 2px 0; }
+  .doc p { margin: 8px 0; }
+  .doc code { font: 12px var(--mono); overflow-wrap: anywhere; }
+  .doc .intro { color: var(--muted); }
+  a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   pre.log { margin: 0; padding: 14px 18px; font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
   pre.log .bad { color: var(--bad); font-weight: 600; }
   .acts { display: flex; gap: 6px; justify-content: flex-end; }
@@ -471,6 +482,10 @@
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
         <input id="jobsearch-q" type="search" autocomplete="off" maxlength="100">
       </form>
+      <button id="handover" class="btn quiet" type="button">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 1.5h5.5L12.5 4.5V14.5H4z"/><path d="M6 8h4.5M6 10.5h4.5M6 5.5h2"/></svg>
+        <span id="handover-label">Handover</span>
+      </button>
       <button id="refresh" class="btn quiet" type="button">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 8A5.5 5.5 0 1 1 11.8 4"/><path d="M12 1.5V4.5H9"/></svg>
         <span id="refresh-label">Refresh</span>
@@ -523,6 +538,11 @@
       </button>
     </header>
     <div class="tools"><input id="sheet-filter" type="search" autocomplete="off"></div>
+    <div class="tools" id="sheet-handover" hidden>
+      <label class="hint" for="handover-hours" id="handover-hours-label"></label>
+      <select id="handover-hours"><option value="4">4 h</option><option value="8">8 h</option><option value="12">12 h</option><option value="24">24 h</option></select>
+      <button id="handover-make" class="btn primary" type="button"></button>
+    </div>
     <div class="body" id="sheet-body"></div>
     <div class="foot" id="sheet-foot"></div>
   </div>
@@ -1065,7 +1085,7 @@ $("alerts-notify").onchange = async (e) => {
 let sheetRows = [], sheetData = null, sheetOpener = null, sheetBack = null;
 function closeSheet() {
   $("sheet-back").classList.remove("open");
-  sheetBack = null;
+  sheetBack = null; $("sheet-handover").hidden = true;
   if (sheetOpener) { sheetOpener.focus?.(); sheetOpener = null; }
 }
 function hasLog() { return !!(dash && dash.job_search && dash.job_search.log); }
@@ -1090,7 +1110,7 @@ async function openList(title, label, load) {
   $("sheet-title").textContent = title;
   $("sheet-label").hidden = label == null;
   $("sheet-label").textContent = label ?? "";
-  $("sheet-filter").parentNode.hidden = false;
+  $("sheet-filter").parentNode.hidden = false; $("sheet-handover").hidden = true;
   $("sheet-filter").value = ""; $("sheet-filter").placeholder = L.dash_detail_filter;
   $("sheet-count").textContent = ""; $("sheet-foot").textContent = "";
   const body = $("sheet-body");
@@ -1128,7 +1148,7 @@ async function showLog(row) {
   $("sheet-title").textContent = fmt(L.dash_log_title, {job: row.job});
   const where = [row.env, row.app].filter(Boolean).join(" / ");
   $("sheet-label").hidden = !where; $("sheet-label").textContent = where;
-  $("sheet-filter").parentNode.hidden = true;
+  $("sheet-filter").parentNode.hidden = true; $("sheet-handover").hidden = true;
   $("sheet-count").textContent = "";
   const body = $("sheet-body"), foot = $("sheet-foot");
   body.textContent = ""; foot.textContent = "";
@@ -1177,6 +1197,61 @@ function logButton(row) {
   b.addEventListener("keydown", (e) => e.stopPropagation());
   return b;
 }
+// -- shift handover -------------------------------------------------------------------
+let handoverRun = 0;
+function showHandover() {
+  if (!$("sheet-back").classList.contains("open")) sheetOpener = document.activeElement;
+  sheetData = null; sheetBack = null;
+  $("sheet-title").textContent = L.dash_handover;
+  const srv = servers.find((x) => x.id === active);
+  $("sheet-label").hidden = !srv; $("sheet-label").textContent = srv ? srv.label : "";
+  $("sheet-filter").parentNode.hidden = true; $("sheet-handover").hidden = false;
+  $("sheet-count").textContent = ""; $("sheet-foot").textContent = "";
+  $("handover-hours-label").textContent = L.dash_handover_hours;
+  $("handover-hours").value = localStorage.getItem("hfv-handover-hours") || "8";
+  $("handover-make").textContent = L.dash_handover_make; $("handover-make").disabled = false;
+  const body = $("sheet-body");
+  body.textContent = "";
+  const doc = el("div", "doc"); doc.appendChild(el("p", "intro", L.dash_handover_intro));
+  body.appendChild(doc);
+  $("sheet-back").classList.add("open");
+  $("handover-make").focus();
+}
+async function makeHandover() {
+  const run = ++handoverRun, hours = Number($("handover-hours").value);
+  localStorage.setItem("hfv-handover-hours", String(hours));
+  const body = $("sheet-body"), foot = $("sheet-foot"), make = $("handover-make");
+  make.disabled = true; foot.textContent = "";
+  body.textContent = "";
+  const wait = el("div", "loading");
+  wait.append(el("p", "hint", L.dash_handover_working), el("div", "skeleton"));
+  body.appendChild(wait);
+  const r = await api("/api/handover", {hours});
+  if (run !== handoverRun || $("sheet-handover").hidden) return;
+  make.disabled = false;
+  body.textContent = "";
+  if (!r.ok) {
+    const e = el("div", "err-text"); e.style.padding = "18px"; e.textContent = r.data.error || r.error;
+    body.appendChild(e); return;
+  }
+  const doc = el("div", "doc");
+  doc.innerHTML = r.data.html;  // rendered by the server: raw HTML escaped, unsafe links refused
+  body.appendChild(doc);
+  const row = el("div", "row");
+  const copy = el("button", "btn quiet", L.dash_handover_copy); copy.type = "button";
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(r.data.markdown); copy.textContent = L.dash_handover_copied; }
+    catch { copy.textContent = "—"; }
+    setTimeout(() => { copy.textContent = L.dash_handover_copy; }, 1500);
+  };
+  const dl = el("a", "btn quiet", L.dash_handover_download);
+  dl.href = URL.createObjectURL(new Blob([r.data.markdown], {type: "text/markdown;charset=utf-8"}));
+  dl.download = r.data.filename;
+  row.append(el("span", "spacer"), copy, dl);
+  foot.appendChild(row);
+}
+$("handover").onclick = showHandover;
+$("handover-make").onclick = makeHandover;
 $("jobsearch").addEventListener("submit", (e) => {
   e.preventDefault();
   const q = $("jobsearch-q").value.trim();
@@ -1205,6 +1280,7 @@ function renderDash() {
   const cards = $("cards");
   cards.textContent = "";
   $("refresh").hidden = !!setupError;
+  $("handover").hidden = !!setupError || !active;
   if (setupError) {
     const [c, h] = panel(L.set_setup_title, "wide empty");
     h.remove(); c.appendChild(el("h2", "", L.set_setup_title));
@@ -1243,7 +1319,8 @@ function applyLabels(language) {
   input.placeholder = L.web_placeholder; $("send").textContent = L.web_send;
   $("stop").textContent = L.web_stop; $("clear").textContent = L.web_clear;
   $("export").textContent = L.web_export; $("dash-title").textContent = L.dash_title;
-  $("refresh-label").textContent = L.dash_refresh; $("chat-title").textContent = L.dash_chat;
+  $("refresh-label").textContent = L.dash_refresh;
+  $("handover-label").textContent = L.dash_handover; $("handover").title = L.dash_handover_help; $("chat-title").textContent = L.dash_chat;
   $("settings-label").textContent = L.set_open; $("theme").title = L.set_theme_toggle;
   $("theme").setAttribute("aria-label", L.set_theme_toggle);
   $("server").setAttribute("aria-label", L.web_server);

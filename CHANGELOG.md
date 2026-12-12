@@ -6,6 +6,10 @@ The project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Shift handover: **Handover** on the dashboard and `hfv handover --hours 8`. The harness collects the dashboard, the trends, and the alerts, widget errors and actions of the period from the audit log; one LLM request writes the note (situation, incidents, actions, to watch). Copy or download it as Markdown. Audit event `handover`.
+
 ## [0.2.0] - 2026-12-12
 
 Operations release: a dashboard next to the chat, settings in the web page, alerts, trends, job search and job analysis.

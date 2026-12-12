@@ -25,7 +25,16 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import alerts, dashboard, diagnosis, job_search, secret_store, trends, widget_builder
+from . import (
+    alerts,
+    dashboard,
+    diagnosis,
+    handover,
+    job_search,
+    secret_store,
+    trends,
+    widget_builder,
+)
 from .agent import Session
 from .audit import AuditLog
 from .config import (
@@ -978,6 +987,55 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         )
         return JSONResponse(result.to_dict())
 
+    async def handover_post(request: Request) -> Response:
+        """Write the shift handover note of the active server (SPEC §10.12)."""
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        try:
+            hours = max(1, min(48, int(data.get("hours", 8))))
+        except (TypeError, ValueError):
+            return JSONResponse({"error": "hours must be a number"}, status_code=400)
+        found = active_server()
+        if isinstance(found, Response):
+            return found
+        _, server = found
+        session = state.live
+        facts = handover.collect(
+            server_id=server.id,
+            server_label=server.label,
+            server_mode=server.mode.value,
+            audit_path=session.config.audit.path,
+            widgets=state.widgets if state.dashboard_server == server.id else [],
+            trends=state.trends,
+            hours=hours,
+        )
+        masker = Masker.from_config(session.config.masking)
+        try:
+            markdown, response = await handover.write(session.llm, facts, state.messages, masker)
+        except HarnessError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=502)
+        session.agent.usage.add(response)
+        state.publish(state.snapshot(), keep=False)
+        session.audit.write(
+            "handover",
+            server_id=server.id,
+            server_mode=server.mode.value,
+            hours=hours,
+            alerts=len(facts.alerts),
+            actions=len(facts.actions),
+            cost_usd=response.usage.cost_usd,
+        )
+        stamp = facts.end.astimezone().strftime("%Y%m%d-%H%M")
+        return JSONResponse(
+            {
+                "markdown": markdown,
+                "html": render_markdown(markdown),
+                "filename": f"hfv-handover-{server.id}-{stamp}.md",
+            }
+        )
+
     async def secret_status_post(request: Request) -> Response:
         refused = guard(request)
         if refused is not None:
@@ -1085,6 +1143,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             Route("/api/test/server", test_server, methods=["POST"]),
             Route("/api/widget/test", widget_test, methods=["POST"]),
             Route("/api/widget/build", widget_build, methods=["POST"]),
+            Route("/api/handover", handover_post, methods=["POST"]),
             Route("/api/jobs/search", jobs_search, methods=["POST"]),
             Route("/api/jobs/log", jobs_log, methods=["POST"]),
             Route("/api/jobs/test", jobs_test, methods=["POST"]),

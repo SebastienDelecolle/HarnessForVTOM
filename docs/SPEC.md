@@ -80,6 +80,7 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 | `diagnosis` | Prepared question to diagnose a job (§10.9) | `agent`, `i18n` |
 | `trends` | Numbers of the widgets over 24 hours, `trends.json` (§10.10) | — |
 | `job_search` | Job search and job log queries (§10.11) | `config`, `dashboard`, `mcp_manager` |
+| `handover` | Shift handover note (§10.12) | `audit` records, `trends`, `llm`, `masking` |
 | `widget_builder` | Recommended widgets and query generation (§10.7) | `dashboard`, `llm`, `masking`, `mcp_manager` |
 
 **Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`. Only `secret_store` imports `keyring`.
@@ -388,7 +389,7 @@ One JSON object per line. Fields:
 | `ts` | ISO 8601 timestamp, UTC |
 | `session_id` | UUID per session |
 | `os_user` | Operating-system user name |
-| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `report_export`, `dashboard_error`, `widget_build`, `dashboard_alert`, `error`, `session_end` |
+| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `report_export`, `dashboard_error`, `widget_build`, `dashboard_alert`, `handover`, `error`, `session_end` |
 | `server_id` | Active server id |
 | `server_mode` | Mode of the active server |
 | `model` | LLM model string |
@@ -477,6 +478,7 @@ Each trim writes a `context_trim` audit record and shows a notice to the user.
 | `hfv eval [PATHS] [--model M] [--repeat N]` | Run the evaluation scenarios (§11.1) |
 | `hfv dashboard [--server ID]` | Run the dashboard widgets once (§10.5) |
 | `hfv diagnose JOB [--env ENV] [--app APP] [--server ID]` | Diagnose a job in error, change nothing (§10.9) |
+| `hfv handover [--hours 8] [--server ID] [-o FILE]` | Write the shift handover note (§10.12) |
 | `hfv --version` | Show version |
 
 Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
@@ -611,6 +613,16 @@ Two read queries of a server, in the configuration: `job_search` and `job_log` (
 - The dashboard shows a search field when `job_search` is set. The results open in the detail sheet. A **Log** button shows on each job row (search results, job lists, detail lists) when `job_log` is set. The log view shows the error lines in red and starts at the end. **Analyse** (§10.9) is in its footer.
 - **Settings > Dashboard > Job search**: **Write with the assistant** and **Test** for each query, with a test text. The log test uses the first job found with the test text. **Add the recommended widgets** also writes the two queries when they are empty. The harness refuses generated code that calls write operations, as for widgets (§10.7).
 - Endpoints: `POST /api/jobs/search {query}`, `POST /api/jobs/log {env, app, job}` on the active server; `POST /api/jobs/test` and `POST /api/jobs/build {config, server_id, part: search|log, query}` on the configuration of the page. A build writes a `widget_build` audit record with `widget` = `job_search` or `job_log`.
+
+
+### 10.12 Shift handover
+
+**Handover** writes the note for the operator of the next shift. `hfv handover [--hours 8] [-s SERVER] [-o FILE]` does the same in the terminal.
+
+- The harness collects the facts without the LLM: the current dashboard (in the terminal, the widgets run once), the trend changes of the period, and from the audit log of the server: the alerts, the widget errors, and the calls to action-tier tools (`tool_call`, rejected `approval`, `tool_denied`), with an excerpt of their arguments. At most 40 items of each list, the most recent.
+- One LLM request, with no tool (`prompts/handover.md`). The facts are masked (§7). The note has four sections: situation, incidents, actions, to watch; 200 words at most, in the interface language.
+- The document adds a title, the period, and the raw lists of alerts and actions with the real values. The page shows it, with **Copy** and **Download (.md)**. The period is 4, 8, 12 or 24 hours (1 to 48 with `POST /api/handover {hours}`).
+- Audit: a `handover` record (`hours`, `alerts`, `actions`, `cost_usd`). The cost adds to the usage of the session.
 
 ---
 

@@ -80,6 +80,16 @@ job_log:
 
 The harness puts each value in the code as a JavaScript string. The search field shows only when `job_search` is set.
 
+## Shift handover
+
+Click **Handover**, choose the period, then click **Write the note**. The note gives the situation, the incidents, the actions on VTOM and the points to watch, then the raw lists. Click **Copy** or **Download (.md)**.
+
+In the terminal:
+
+```bash
+hfv handover --hours 8 -o handover.md
+```
+
 ## Detail on click
 
 A click on **Engines ON**, **Agents OK** or **Jobs per status** opens the list of the objects behind the numbers.
