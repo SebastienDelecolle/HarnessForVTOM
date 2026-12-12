@@ -991,6 +991,8 @@ function lockWidget(w, locked) {
   if (ui) for (const b of ui.buttons) b.disabled = locked;
 }
 async function testWidget(srv, w) {
+  const code = (w.arguments || {}).code;
+  if (typeof code === "string" && !code.trim()) { setResult(w, false, L.set_w_empty); return false; }
   setResult(w, null, L.set_testing); lockWidget(w, true);
   const r = await api("/api/widget/test", {config: cfg, server_id: srv.id, widget: w});
   lockWidget(w, false);
