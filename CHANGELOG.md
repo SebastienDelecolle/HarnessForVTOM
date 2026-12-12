@@ -6,6 +6,12 @@ The project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Starter code for the recommended widgets (except engines) and the job queries, from the `domain_*` and `monitoring_*` operations of the VTOM API in Code Mode. **Add the recommended widgets** tests it first and asks the assistant only when the test fails.
+- Shift handover: **Handover** on the dashboard and `hfv handover --hours 8`. The harness collects the dashboard, the trends, and the alerts, widget errors and actions of the period from the audit log; one LLM request writes the note (situation, incidents, actions, to watch). Copy or download it as Markdown. Audit event `handover`.
+- Job history: a third read query (`job_history`). The log view shows the last runs of the job: a bar per run (duration, result), the average duration and the table of the runs.
+
 ### Fixed
 
 - The check of generated widget code missed write operations with a group prefix (`vtom.domain_createApplication`) or called with brackets. It now refuses them.
@@ -13,11 +19,6 @@ The project uses [Semantic Versioning](https://semver.org/).
 - Analysis answers were shown as one block. The analysis is now a list, and the web chat keeps single line breaks.
 - Handover in the web page: no endless wait when the request fails; the elapsed time shows.
 - The detail, log and handover window was pushed below the screen when its content was long. It now stays centred.
-
-### Added
-
-- Shift handover: **Handover** on the dashboard and `hfv handover --hours 8`. The harness collects the dashboard, the trends, and the alerts, widget errors and actions of the period from the audit log; one LLM request writes the note (situation, incidents, actions, to watch). Copy or download it as Markdown. Audit event `handover`.
-- Job history: a third read query (`job_history`). The log view shows the last runs of the job: a bar per run (duration, result), the average duration and the table of the runs.
 
 ## [0.2.0] - 2026-12-12
 

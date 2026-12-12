@@ -1788,6 +1788,32 @@ async function buildWidget(srv, w) {
   else setResult(w, false, d.attempts ? fmt(L.set_w_build_fail, {attempts: d.attempts, error: d.error}) : (d.error || r.error));
   return d;
 }
+// Starter code first (operations of the VTOM API in Code Mode): test it, and ask the
+// assistant only when the test fails.
+async function tryStarter(srv, w) {
+  const code = (S.starters || {})[w.id];
+  if (!code) return false;
+  w.arguments = {code}; touch();
+  const ui = widgetUI.get(w);
+  if (ui && ui.ta) ui.ta.value = code;
+  if (!(await testWidget(srv, w))) { w.arguments = {code: ""}; if (ui && ui.ta) ui.ta.value = ""; touch(); return false; }
+  const detail = (S.starters || {})[w.id + ".detail"];
+  if (detail && w.detail && !String((w.detail.arguments || {}).code || "").trim()) {
+    w.detail.arguments = {code: detail}; touch();
+    if (ui && ui.detailTa) ui.detailTa.value = detail;
+  }
+  return true;
+}
+async function tryJobStarter(srv, part) {
+  const code = (S.starters || {})[JOB_KEY[part]];
+  if (!code) return false;
+  jobQuery(srv, part).arguments = {code}; touch();
+  const ui = (jobUI.get(srv.id) || {})[part];
+  if (ui) ui.ta.value = code;
+  if (await testJobQuery(srv, part)) return true;
+  jobQuery(srv, part).arguments = {code: ""}; if (ui) ui.ta.value = ""; touch();
+  return false;
+}
 async function addPresets(srv, button) {
   const added = [];
   for (const p of S.presets || []) {
@@ -1802,6 +1828,7 @@ async function addPresets(srv, button) {
   let ok = 0;
   for (const [i, w] of added.entries()) {
     status(fmt(L.set_presets_running, {index: i + 1, total: added.length + JOB_PARTS.filter((p) => !jobCode(srv, p).trim()).length, title: w.title}));
+    if (await tryStarter(srv, w)) { ok++; continue; }
     const d = await buildWidget(srv, w);
     if (d.ok) ok++;
     else if (!d.attempts) {  // server, secret or LLM problem: the next widgets would fail too
@@ -1814,6 +1841,7 @@ async function addPresets(srv, button) {
   for (const [i, part] of parts.entries()) {
     if (part !== "search" && !jobCode(srv, "search").trim()) break;  // the test needs a job
     status(fmt(L.set_presets_running, {index: added.length + i + 1, total, title: JOB_LABEL()[part]}));
+    if (await tryJobStarter(srv, part)) { ok++; continue; }
     const d = await buildJobQuery(srv, part);
     if (d.ok) ok++;
   }

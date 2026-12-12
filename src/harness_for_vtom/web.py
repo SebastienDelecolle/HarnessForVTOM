@@ -33,6 +33,7 @@ from . import (
     handover,
     job_search,
     secret_store,
+    starters,
     trends,
     widget_builder,
 )
@@ -719,6 +720,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
                 "secrets": secret_status(config.required_env_vars() if config else []),
                 "template": TEMPLATE.model_dump(mode="json"),
                 "presets": presets(),
+                "starters": starters.STARTERS,
             }
         )
 

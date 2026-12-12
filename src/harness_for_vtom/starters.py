@@ -1,0 +1,122 @@
+"""Starter code for the recommended widgets and the job queries (SPEC §10.7, §10.11).
+
+The code uses the operations of the VTOM MCP server in Code Mode (domain_* and
+monitoring_* operations of the VTOM API). It only reads. The field names of the
+results can differ between versions, so the code accepts several names.
+
+The settings page puts this code in an empty widget and tests it. If the test fails,
+the assistant writes the query instead. The engine widget has no starter code: its
+operation is not known yet."""
+
+from __future__ import annotations
+
+# Shared helpers, copied at the start of each snippet (each query runs alone).
+_HELPERS = """\
+const pick = (o, ...keys) => {
+  for (const k of keys) if (o && o[k] !== undefined && o[k] !== null && o[k] !== "") return o[k];
+  return "";
+};
+const list = (r) => Array.isArray(r) ? r
+  : (r && (r.items || r.data || r.results || r.jobs || r.agents || r.logs)) || [];
+const job = (j) => ({
+  env: String(pick(j, "environment", "env", "environmentName")),
+  app: String(pick(j, "application", "app", "applicationName")),
+  job: String(pick(j, "job", "name", "jobName")),
+  status: String(pick(j, "status", "state") || "Unknown"),
+});
+"""
+
+_JOBS = "const jobs = list(await vtom.monitoring_getDomainJobsStatus({}));\n"
+_SINCE = 'pick(j, "lastEnd", "endDate", "end", "lastRunEnd", "beginDate", "date")'
+_START = 'pick(j, "beginDate", "startDate", "start", "lastStart", "date")'
+
+_AGENT_OK = r"/^(ok|up|on|running|started|connected|active|available|alive)/i"
+
+STARTERS: dict[str, str] = {
+    "job_status": _HELPERS
+    + _JOBS
+    + """\
+const out = {};
+for (const j of jobs) { const s = job(j).status; out[s] = (out[s] || 0) + 1; }
+return out;
+""",
+    "job_status.detail": _HELPERS + _JOBS + "return jobs.map(job);\n",
+    "jobs_error": _HELPERS
+    + _JOBS
+    + f"""\
+return jobs
+  .filter((j) => /err|fail|abort|ko/i.test(job(j).status))
+  .map((j) => ({{...job(j), since: String({_SINCE})}}));
+""",
+    "jobs_running": _HELPERS
+    + _JOBS
+    + f"""\
+return jobs
+  .filter((j) => /run|cours|exec/i.test(job(j).status))
+  .map((j) => {{ const r = job(j); return {{env: r.env, app: r.app, job: r.job,
+    start: String({_START})}}; }});
+""",
+    "agents": _HELPERS
+    + f"""\
+const agents = list(await vtom.monitoring_getAgentsStatus({{}}));
+const ok = agents.filter((a) => {_AGENT_OK}.test(String(pick(a, "status", "state"))));
+return {{value: ok.length, total: agents.length}};
+""",
+    "agents.detail": _HELPERS
+    + """\
+const agents = list(await vtom.monitoring_getAgentsStatus({}));
+return agents.map((a) => ({
+  agent: String(pick(a, "name", "agent", "agentName")),
+  host: String(pick(a, "host", "hostname", "address")),
+  status: String(pick(a, "status", "state")),
+  version: String(pick(a, "version")),
+}));
+""",
+    "job_search": _HELPERS
+    + _JOBS
+    + f"""\
+const q = $QUERY.toLowerCase();
+return jobs
+  .filter((j) => job(j).job.toLowerCase().includes(q))
+  .slice(0, 200)
+  .map((j) => ({{...job(j), last: String({_SINCE})}}));
+""",
+    "job_log": """\
+const a = {environment: $ENV, application: $APP, job: $JOB};
+const parts = [];
+for (const logtype of ["stdout", "stderr"]) {
+  try {
+    const l = await vtom.monitoring_getJobLastLog({...a, logtype});
+    const text = typeof l === "string" ? l
+      : (l && (l.content || l.log || l.text || l.data)) || JSON.stringify(l);
+    if (text && text !== '""') parts.push(`--- ${logtype} ---\\n${text}`);
+  } catch (e) {
+    parts.push(`--- ${logtype}: ${e && e.message ? e.message : e}`);
+  }
+}
+return parts.join("\\n");
+""",
+    "job_history": _HELPERS
+    + """\
+const logs = list(await vtom.monitoring_getJobLogs({environment: $ENV, application: $APP,
+  job: $JOB}));
+// A log id like 261212-085334 is the start time: yyMMdd-HHmmss.
+const fromId = (id) => {
+  const m = String(id || "").match(/^(\\d{2})(\\d{2})(\\d{2})-(\\d{2})(\\d{2})(\\d{2})$/);
+  return m ? `20${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}` : "";
+};
+return logs.slice(0, 20).map((l) => ({
+  start: String(pick(l, "beginDate", "startDate", "start", "date")
+    || fromId(pick(l, "logid", "id"))),
+  end: String(pick(l, "endDate", "end")),
+  duration: pick(l, "duration"),
+  status: String(pick(l, "status", "result", "state")),
+  exit: String(pick(l, "returnCode", "exitCode", "code")),
+}));
+""",
+}
+
+
+def starter(key: str) -> str:
+    """The starter code of a widget id, "<id>.detail" or a job query, or ""."""
+    return STARTERS.get(key, "")
