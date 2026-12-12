@@ -510,6 +510,7 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 - Events go to the page with Server-Sent Events. Actions use `POST` with JSON.
 - Answers are converted from Markdown to HTML on the server, with raw HTML disabled.
 - The chat shows the questions, the answers, the approvals, the notices and the errors. Tool calls are hidden: a line under the question counts them while the answer runs. A browser preference (`localStorage`, **Settings > Interface**) shows them again.
+- The left edge of the chat can be dragged to change its width (320 px to the window width minus 420 px). The browser keeps it (`localStorage`). Double-click restores 440 px.
 - Approval (§6.2) uses two buttons: approve once, deny. **Stop** cancels the answer and denies a pending approval.
 - The page uses no external resource (no CDN). It works without Internet access.
 - **Export** downloads the session report (§9.3) from `GET /api/export` (token required).

@@ -106,13 +106,23 @@
   #conn { font-size: 12px; color: var(--bad); }
 
   /* Layout */
-  .layout { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 440px; min-height: 0; }
+  .layout { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) var(--chat-w, 440px); min-height: 0; }
+  .chat { position: relative; }
+  .resizer {
+    position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; z-index: 5;
+    touch-action: none;
+  }
+  .resizer::after { content: ""; position: absolute; left: 3px; top: 0; bottom: 0; width: 2px; background: transparent; transition: background .15s; }
+  .resizer:hover::after, .resizer:focus-visible::after, .resizer.dragging::after { background: var(--accent); }
+  .resizer:focus-visible { outline: none; }
+  body.resizing { cursor: col-resize; user-select: none; }
   .dash { overflow-y: auto; padding: 22px 24px 32px; }
   .chat { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
   @media (max-width: 1100px) {
     .layout { grid-template-columns: 1fr; grid-template-rows: auto auto; overflow-y: auto; }
     .dash { overflow: visible; }
     .chat { border-left: 0; border-top: 1px solid var(--line); min-height: 80vh; }
+    .resizer { display: none; }
     #usage { display: none; }
   }
   @media (max-width: 640px) {
@@ -129,14 +139,16 @@
   .servers .srv { display: flex; align-items: center; gap: 8px; font-size: 13px; }
   .servers .srv small { color: var(--muted); font-size: 12px; }
   .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
-  @media (max-width: 1350px) and (min-width: 1101px), (max-width: 760px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  /* The grid follows the width of the dashboard, which changes with the chat width. */
+  .dash { container-type: inline-size; }
+  @container (max-width: 860px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid > .panel.half { grid-column: 1 / -1; } }
+  @container (max-width: 430px) { .grid { grid-template-columns: 1fr; } .grid > .panel.span2, .grid > .panel.half { grid-column: 1 / -1; } }
   .panel {
     background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
     box-shadow: var(--shadow); min-width: 0;
   }
   .panel.wide { grid-column: 1 / -1; }
   .panel.span2 { grid-column: span 2; }
-  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } .panel.span2 { grid-column: 1 / -1; } }
   .panel h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; }
   .panel h2 .count { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; }
   .panel.err { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
@@ -200,7 +212,6 @@
   .stack > i.pick { cursor: pointer; }
   .stack > i.pick:hover { filter: brightness(1.15); }
   .grid > .panel.half { grid-column: span 2; }
-  @media (max-width: 1350px) and (min-width: 1101px), (max-width: 760px) { .grid > .panel.half { grid-column: 1 / -1; } }
 
   /* Job lists: one line per job, the status as a coloured edge */
   .jobs { list-style: none; margin: 0 -16px; padding: 0; border-top: 1px solid var(--line); max-height: 400px; overflow-y: auto; }
@@ -399,6 +410,7 @@
   </section>
 
   <section class="chat" aria-labelledby="chat-title">
+    <div class="resizer" id="resizer" role="separator" aria-orientation="vertical" tabindex="0"></div>
     <div class="chat-head">
       <h2 id="chat-title">Assistant</h2>
       <span class="spacer"></span>
@@ -491,6 +503,44 @@ async function post(path, data) {
   if (!r.ok) add(el("div", "msg error", (L.error || "Error:") + " " + r.error));
   return r.ok;
 }
+
+// -- chat width ---------------------------------------------------------------------
+// Drag the left edge of the chat. Arrows change it by 40 px. Double-click: default width.
+const CHAT_MIN = 320, CHAT_DEFAULT = 440;
+function chatMax() { return Math.max(CHAT_MIN, window.innerWidth - 420); }
+function setChatWidth(px, save) {
+  const w = Math.round(Math.min(chatMax(), Math.max(CHAT_MIN, px)));
+  document.querySelector(".layout").style.setProperty("--chat-w", w + "px");
+  const r = $("resizer");
+  r.setAttribute("aria-valuemin", CHAT_MIN); r.setAttribute("aria-valuemax", chatMax()); r.setAttribute("aria-valuenow", w);
+  if (save) localStorage.setItem("hfv-chat-width", String(w));
+  return w;
+}
+setChatWidth(Number(localStorage.getItem("hfv-chat-width")) || CHAT_DEFAULT, false);
+window.addEventListener("resize", () => setChatWidth(Number(localStorage.getItem("hfv-chat-width")) || CHAT_DEFAULT, false));
+(function () {
+  const r = $("resizer");
+  r.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); r.setPointerCapture(e.pointerId);
+    r.classList.add("dragging"); document.body.classList.add("resizing");
+  });
+  r.addEventListener("pointermove", (e) => {
+    if (r.classList.contains("dragging")) setChatWidth(window.innerWidth - e.clientX, false);
+  });
+  const stop = (e) => {
+    if (!r.classList.contains("dragging")) return;
+    r.classList.remove("dragging"); document.body.classList.remove("resizing");
+    setChatWidth(window.innerWidth - e.clientX, true);
+  };
+  r.addEventListener("pointerup", stop);
+  r.addEventListener("pointercancel", stop);
+  r.addEventListener("dblclick", () => setChatWidth(CHAT_DEFAULT, true));
+  r.addEventListener("keydown", (e) => {
+    const cur = Number(r.getAttribute("aria-valuenow"));
+    if (e.key === "ArrowLeft") { e.preventDefault(); setChatWidth(cur + 40, true); }
+    if (e.key === "ArrowRight") { e.preventDefault(); setChatWidth(cur - 40, true); }
+  });
+})();
 
 // -- theme ----------------------------------------------------------------------------
 function currentTheme() { return localStorage.getItem("hfv-theme") || "auto"; }
@@ -847,6 +897,7 @@ function applyLabels(language) {
   $("server").setAttribute("aria-label", L.web_server);
   $("set-title").textContent = L.set_title; $("set-close").textContent = L.set_close;
   $("set-save").textContent = L.set_save;
+  $("resizer").setAttribute("aria-label", L.web_resize); $("resizer").title = L.web_resize;
 }
 function handle(ev) {
   switch (ev.type) {

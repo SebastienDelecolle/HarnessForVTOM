@@ -20,6 +20,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 - New job lists for jobs in error and jobs running: job name, time, environment and application chips, coloured status edge.
 
 - The web chat shows only the answers. A line shows the number of VTOM calls while the assistant works. **Settings > Interface** shows the tool calls again.
+- Resizable chat in `hfv web`: drag its left edge (or use the arrow keys on it). The browser keeps the width. Double-click: default width. The dashboard grid follows its own width.
 
 ### Changed
 
