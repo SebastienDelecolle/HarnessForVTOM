@@ -18,7 +18,7 @@ French version: [README.fr.md](README.fr.md).
 
 The package is not published on PyPI yet. Install it from the GitHub ZIP archive. Git is not necessary.
 
-> `git+https://` URLs do not work: the repository uses SHA-256 Git objects, which uv cannot fetch.
+> If Git is installed, you can also use `git+https://github.com/SebastienDelecolle/HarnessForVTOM@main` instead of the ZIP URL.
 
 You do not need Python on the machine: [uv](https://docs.astral.sh/uv/) downloads its own managed Python.
 

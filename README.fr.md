@@ -16,7 +16,7 @@ Agent IA en ligne de commande pour les exploitants VTOM. Compatible avec tout LL
 
 Le paquet n'est pas encore publié sur PyPI. Installe-le depuis l'archive ZIP de GitHub. Git n'est pas nécessaire.
 
-> Les URL `git+https://` ne fonctionnent pas : le dépôt utilise des objets Git SHA-256, que uv ne sait pas récupérer.
+> Si Git est installé, tu peux aussi utiliser `git+https://github.com/SebastienDelecolle/HarnessForVTOM@main` à la place de l'URL ZIP.
 
 Python n'est pas nécessaire sur le poste : [uv](https://docs.astral.sh/uv/) télécharge son propre Python géré.
 
