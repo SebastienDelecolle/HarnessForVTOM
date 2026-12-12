@@ -33,6 +33,34 @@ In `hfv web`, open **Settings > Dashboard**, then click **Add the recommended wi
 **Write with the assistant** writes the query of one widget, also a custom widget: give it a clear title and, for a table, the columns.
 **Test the widget** runs the current query once. Code Mode servers only.
 
+## Detail on click
+
+A click on **Engines ON**, **Agents OK** or **Jobs per status** opens the list of the objects behind the numbers.
+
+- **Jobs per status**: click a status in the legend, or a bar segment, to see only the jobs with this status.
+- Type in **Filter** to search the list.
+- Click a row to put a question about this object in the chat.
+
+The list comes from the `detail` query of the widget:
+
+```yaml
+      - id: job_status
+        title: "Jobs par statut"
+        kind: counters
+        tool: vtom_execute
+        arguments: { code: "..." }
+        detail:
+          arguments:
+            code: |
+              const jobs = await vtom.listJobs();
+              return jobs.map(j => ({ env: j.environment, app: j.application, job: j.name, status: j.status }));
+          columns: [env, app, job, status]
+          filter_key: status          # compared to the clicked label: use the same status names
+          ask: "Donne-moi le détail du job {job} de l'application {app} en {env}."
+```
+
+**Write with the assistant** writes the widget query, then the detail query. Without a detail query, a click asks the assistant.
+
 ## Configuration
 
 Add widgets in **Settings > Dashboard** in `hfv web`, or add a `dashboard` list to a server in the configuration file:

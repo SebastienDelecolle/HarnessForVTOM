@@ -225,3 +225,45 @@ async def test_widget_timeout_and_empty_code(tmp_path: Path) -> None:
     result = await run_widget(mcp, "vtom_prod", empty)
     assert not result.ok and result.error == "the code is empty"
     assert mcp.calls == []
+
+
+async def test_detail_query(tmp_path: Path) -> None:
+    from harness_for_vtom.config import WidgetConfig, WidgetDetail
+    from harness_for_vtom.dashboard import run_detail, run_widget
+
+    rows = [
+        {"job": "A", "status": "ERROR"},
+        {"job": "B", "status": "OK"},
+        {"job": "C", "status": "ERROR"},
+    ]
+    DashMCP.answers = {**DashMCP.answers, "all_jobs": json.dumps(rows)}
+    mcp = DashMCP(_config(tmp_path))
+    widget = WidgetConfig(
+        id="job_status",
+        title="Jobs",
+        kind="counters",
+        tool="vtom_execute",
+        arguments={"code": "statuses"},
+        detail=WidgetDetail(
+            arguments={"code": "all_jobs"}, columns=["job", "status"], ask="{job}?"
+        ),
+    )
+    assert (await run_widget(mcp, "vtom_prod", widget)).has_detail is True
+    result = await run_detail(mcp, "vtom_prod", widget)
+    assert result.ok and result.data["total"] == 3 and result.ask == "{job}?"
+    result = await run_detail(mcp, "vtom_prod", widget, "ERROR")
+    assert [r["job"] for r in result.data["rows"]] == ["A", "C"]
+    empty = widget.model_copy(update={"detail": WidgetDetail(arguments={"code": ""})})
+    assert (await run_widget(mcp, "vtom_prod", empty)).has_detail is False
+    assert (await run_detail(mcp, "vtom_prod", empty)).error == "the detail code is empty"
+
+
+async def test_detail_endpoint(tmp_path: Path) -> None:
+    from test_web import _client
+
+    state = _state(tmp_path)
+    async with _client(state) as client:
+        r = await client.post("/api/dashboard/detail", json={"widget": "engines"})
+        assert r.status_code == 404
+        r = await client.post("/api/dashboard/detail", json={"widget": "nope"})
+        assert r.status_code == 404

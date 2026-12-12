@@ -100,7 +100,7 @@ hfv web            # local web interface in the browser
 
 The **Settings** button edits the whole configuration: language model, VTOM servers and their headers, widgets, safety, interface, raw YAML. **Test** buttons check the model and each server before you save. Secret values go to the keyring of the operating system (Windows Credential Manager), never to the file. `hfv web` also starts without a configuration file: create it from the page. The theme button switches between light and dark mode.
 
-**Settings > Dashboard > Add the recommended widgets** creates the engines, agents, jobs per status, jobs in error and jobs running widgets: the assistant reads the VTOM API, writes each query and tests it (Code Mode servers).
+**Settings > Dashboard > Add the recommended widgets** creates the engines, agents, jobs per status, jobs in error and jobs running widgets: the assistant reads the VTOM API, writes each query and tests it (Code Mode servers). A click on engines, agents or a job status shows the list of the objects.
 
 In a chat session: `/use <id>`, `/servers`, `/usage`, `/export`, `/clear`, `/help`, `/exit`. Ctrl+C stops the current answer.
 

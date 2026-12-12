@@ -33,6 +33,7 @@ class WidgetResult:
     """ratio: {value, total}; counters: [[label, number], ...]; table: {columns, rows}."""
     error: str | None = None
     ask: str | None = None
+    has_detail: bool = False
     updated: str = field(default_factory=lambda: datetime.now().astimezone().strftime("%H:%M:%S"))
     duration_ms: int = 0
 
@@ -124,7 +125,14 @@ async def run_widget(
     mcp: MCPManager, server_id: str, widget: WidgetConfig, *, timeout_s: float = WIDGET_TIMEOUT_S
 ) -> WidgetResult:
     started = time.monotonic()
-    result = WidgetResult(widget.id, widget.title, widget.kind, ok=False, ask=widget.ask)
+    result = WidgetResult(
+        widget.id,
+        widget.title,
+        widget.kind,
+        ok=False,
+        ask=widget.ask,
+        has_detail=widget.detail is not None and not empty_code(detail_widget(widget)),
+    )
     if empty_code(widget):
         result.error = "the code is empty"
         return result
@@ -154,3 +162,65 @@ async def refresh(mcp: MCPManager, server_id: str) -> list[WidgetResult]:
     Some servers do not answer parallel vtom_execute calls on one connection."""
     widgets = mcp.servers[server_id].config.dashboard
     return [await run_widget(mcp, server_id, w) for w in widgets]
+
+
+def detail_widget(widget: WidgetConfig) -> WidgetConfig:
+    """The detail query of a widget, as a table widget."""
+    if widget.detail is None:
+        raise WidgetError(f"widget {widget.id} has no detail query")
+    d = widget.detail
+    return WidgetConfig(
+        id=widget.id,
+        title=widget.title,
+        kind="table",
+        tool=d.tool,
+        arguments=d.arguments,
+        path=d.path,
+        columns=d.columns,
+        ask=d.ask,
+        max_rows=min(d.max_rows, 500),
+    )
+
+
+async def run_detail(
+    mcp: MCPManager,
+    server_id: str,
+    widget: WidgetConfig,
+    label: str | None = None,
+    *,
+    timeout_s: float = WIDGET_TIMEOUT_S,
+) -> WidgetResult:
+    """Run the detail query. With a label (counters), keep the rows of that label."""
+    table = detail_widget(widget)
+    result = WidgetResult(widget.id, widget.title, "table", ok=False, ask=table.ask)
+    if empty_code(table):
+        result.error = "the detail code is empty"
+        return result
+    started = time.monotonic()
+    try:
+        is_error, text = await asyncio.wait_for(
+            mcp.call_tool(table.tool, table.arguments, server_id=server_id), timeout_s
+        )
+    except TimeoutError:
+        is_error, text = True, f"no answer after {timeout_s:g} s"
+    except Exception as exc:
+        is_error, text = True, f"{type(exc).__name__}: {exc}"
+    result.duration_ms = int((time.monotonic() - started) * 1000)
+    if is_error:
+        result.error = text[:300] or "tool error"
+        return result
+    try:
+        value = json.loads(text)
+    except json.JSONDecodeError:
+        result.error = f"the result is not JSON: {text[:120]}"
+        return result
+    try:
+        value = extract(value, table.path)
+        if label is not None and isinstance(value, list):
+            key = widget.detail.filter_key if widget.detail else "status"
+            value = [r for r in value if isinstance(r, dict) and str(r.get(key)) == label]
+        result.data = shape(table, value)
+        result.ok = True
+    except WidgetError as exc:
+        result.error = str(exc)
+    return result

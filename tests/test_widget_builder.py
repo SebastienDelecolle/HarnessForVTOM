@@ -141,3 +141,26 @@ async def test_build_stops_tool_rounds() -> None:
     result = await _builder(llm, CodeModeMCP()).build(_widget())
     assert result.ok
     assert llm.tools[-1] == []
+
+
+async def test_build_detail() -> None:
+    class DetailMCP(CodeModeMCP):
+        async def call_tool(
+            self, name: str, arguments: dict[str, Any], *, server_id: str | None = None
+        ) -> tuple[bool, str]:
+            if name == "vtom_execute":
+                self.calls.append((name, arguments))
+                return False, '[{"env": "PROD", "engine": "e1", "status": "ON"}]'
+            return await super().call_tool(name, arguments, server_id=server_id)
+
+    item = widget_builder.preset("engines")
+    assert item is not None and item.detail_goal
+    widget = widget_builder.preset_widget(item, "Moteurs ON", None, "État de {engine} ?")
+    assert widget.detail is not None and widget.detail.ask == "État de {engine} ?"
+    assert widget.detail.columns == ["env", "engine", "status", "host"]
+    llm = ScriptedLLM(_code("return await vtom.listEngines();"))
+    result = await widget_builder.build_detail(_builder(llm, DetailMCP()), widget)
+    assert result.ok and result.preview is not None and result.preview["kind"] == "table"
+    assert item.detail_goal in llm.requests[0][1]["content"]
+    custom = WidgetConfig(id="x", title="Hosts", kind="counters", tool="t")
+    assert "'Hosts'" in widget_builder.detail_goal_for(custom)

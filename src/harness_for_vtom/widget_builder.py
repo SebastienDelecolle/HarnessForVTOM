@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .agent import load_system_prompt
-from .config import WidgetConfig
-from .dashboard import WidgetError, WidgetResult, parse
+from .config import WidgetConfig, WidgetDetail
+from .dashboard import WidgetError, WidgetResult, detail_widget, parse
 from .errors import HarnessError
 from .llm import LLMClient, LLMResponse, mcp_tool_to_openai
 from .masking import Masker
@@ -52,6 +52,9 @@ class Preset:
     """What the query returns, for the LLM (in English)."""
     columns: tuple[str, ...] = ()
     ask: bool = False
+    detail_goal: str | None = None
+    """ratio and counters: the objects behind the numbers, shown on a click."""
+    detail_columns: tuple[str, ...] = ()
 
 
 PRESETS: tuple[Preset, ...] = (
@@ -60,18 +63,28 @@ PRESETS: tuple[Preset, ...] = (
         "ratio",
         "VTOM engines (one scheduler engine per environment): value = engines that are "
         "started (ON / running), total = all engines.",
+        detail_goal="All VTOM engines. One row per engine with the keys env (environment), "
+        "engine (name), status, host (if the API gives it).",
+        detail_columns=("env", "engine", "status", "host"),
     ),
     Preset(
         "agents",
         "ratio",
         "VTOM agents (clients installed on the hosts): value = agents that are OK "
         "(connected / reachable / running), total = all agents.",
+        detail_goal="All VTOM agents. One row per agent with the keys agent (name), host, "
+        "status, version (if the API gives it).",
+        detail_columns=("agent", "host", "status", "version"),
     ),
     Preset(
         "job_status",
         "counters",
         "Jobs per current status, over all environments and applications. Keys are the "
         "status names as VTOM gives them, values are the numbers of jobs.",
+        detail_goal="All jobs, over all environments and applications. One row per job "
+        "with the keys env (environment), app (application), job (job name), status "
+        "(exactly the same status names as the widget that counts jobs per status).",
+        detail_columns=("env", "app", "job", "status"),
     ),
     Preset(
         "jobs_error",
@@ -97,8 +110,15 @@ def preset(preset_id: str) -> Preset | None:
     return next((p for p in PRESETS if p.id == preset_id), None)
 
 
-def preset_widget(item: Preset, title: str, ask: str | None) -> WidgetConfig:
-    """A widget for a preset, with an empty query."""
+def preset_widget(
+    item: Preset, title: str, ask: str | None, detail_ask: str | None = None
+) -> WidgetConfig:
+    """A widget for a preset, with empty queries."""
+    detail = None
+    if item.detail_goal:
+        detail = WidgetDetail(
+            arguments={"code": ""}, columns=list(item.detail_columns), ask=detail_ask
+        )
     return WidgetConfig(
         id=item.id,
         title=title,
@@ -107,6 +127,7 @@ def preset_widget(item: Preset, title: str, ask: str | None) -> WidgetConfig:
         arguments={"code": ""},
         columns=list(item.columns),
         ask=ask if item.ask else None,
+        detail=detail,
     )
 
 
@@ -118,6 +139,25 @@ def goal_for(widget: WidgetConfig) -> str:
     goal = f"Data for the widget titled {widget.title!r}."
     if widget.kind == "table" and widget.columns:
         goal += " Use these keys in each row: " + ", ".join(widget.columns) + "."
+    return goal
+
+
+def detail_goal_for(widget: WidgetConfig) -> str:
+    """The task for the detail query of a ratio or counters widget."""
+    item = preset(widget.id)
+    if item is not None and item.kind == widget.kind and item.detail_goal:
+        return item.detail_goal
+    goal = (
+        f"The list of the objects counted by the widget titled {widget.title!r}, "
+        "one row per object, with its name and its status."
+    )
+    if widget.detail and widget.detail.columns:
+        goal += " Use these keys in each row: " + ", ".join(widget.detail.columns) + "."
+    if widget.kind == "counters" and widget.detail:
+        goal += (
+            f" The key {widget.detail.filter_key!r} must hold exactly the labels "
+            "that the widget counts."
+        )
     return goal
 
 
@@ -268,6 +308,13 @@ class WidgetBuilder:
                 )
             messages.append({"role": "user", "content": feedback})
         return result
+
+
+async def build_detail(builder: WidgetBuilder, widget: WidgetConfig) -> BuildResult:
+    """Write the detail query of a ratio or counters widget."""
+    if widget.detail is None:
+        widget = widget.model_copy(update={"detail": WidgetDetail(arguments={"code": ""})})
+    return await builder.build(detail_widget(widget), detail_goal_for(widget))
 
 
 def describe(result: BuildResult) -> str:

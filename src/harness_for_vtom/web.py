@@ -662,6 +662,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
                 item,
                 state.messages("preset_" + item.id),
                 state.messages("preset_ask") if item.ask else None,
+                state.messages("preset_detail_ask_" + item.id) if item.detail_goal else None,
             )
             out.append(widget.model_dump(mode="json"))
         return out
@@ -703,7 +704,10 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         try:
             widget = widget_of(data)
             async with probe(data) as (_, mcp, server_id):
-                result = await dashboard.run_widget(mcp, server_id, widget)
+                if data.get("part") == "detail":
+                    result = await dashboard.run_detail(mcp, server_id, widget)
+                else:
+                    result = await dashboard.run_widget(mcp, server_id, widget)
         except HarnessError as exc:
             return JSONResponse({"ok": False, "error": str(exc)})
         return JSONResponse(result.to_dict())
@@ -720,7 +724,10 @@ def create_app(state: WebState, *, port: int) -> Starlette:
                 builder = widget_builder.WidgetBuilder(
                     llm, mcp, server_id, Masker.from_config(config.masking)
                 )
-                result = await builder.build(widget)
+                if data.get("part") == "detail":
+                    result = await widget_builder.build_detail(builder, widget)
+                else:
+                    result = await builder.build(widget)
         except HarnessError as exc:
             return JSONResponse({"ok": False, "error": str(exc)})
         server = config.mcp_servers[0]
@@ -729,11 +736,33 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             server_id=server.id,
             server_mode=server.mode.value,
             widget=widget.id,
+            part="detail" if data.get("part") == "detail" else "main",
             ok=result.ok,
             attempts=result.attempts,
             error=result.error,
             code=result.code,
             cost_usd=result.cost_usd,
+        )
+        return JSONResponse(result.to_dict())
+
+    async def dashboard_detail(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        try:
+            mcp = state.live.mcp
+            server = mcp.active
+        except SetupRequiredError:
+            return JSONResponse({"error": state.messages("web_setup")}, status_code=409)
+        except NoServerError:
+            return JSONResponse({"error": state.messages("web_no_server")}, status_code=409)
+        widget = next((w for w in server.config.dashboard if w.id == data.get("widget")), None)
+        if widget is None or widget.detail is None:
+            return JSONResponse({"error": "no detail query for this widget"}, status_code=404)
+        label = data.get("label")
+        result = await dashboard.run_detail(
+            mcp, server.config.id, widget, str(label) if label is not None else None
         )
         return JSONResponse(result.to_dict())
 
@@ -834,6 +863,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             Route("/api/command", command, methods=["POST"]),
             Route("/api/export", export),
             Route("/api/dashboard/refresh", refresh, methods=["POST"]),
+            Route("/api/dashboard/detail", dashboard_detail, methods=["POST"]),
             Route("/api/settings", settings_get),
             Route("/api/settings", settings_save, methods=["POST"]),
             Route("/api/secret", secret_set, methods=["POST"]),

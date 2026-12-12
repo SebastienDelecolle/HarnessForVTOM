@@ -527,6 +527,8 @@ The web page shows a VTOM dashboard on the left and the chat on the right.
   - `table`: a list of objects. `columns` selects the keys. A click on a row with `ask` puts the question in the chat input, with `{key}` replaced by the row value. The user sends it.
 - The widgets of the active server run one at a time (some servers do not answer parallel calls), each one stopped after 30 s, and each card shows as soon as its result arrives. A widget with an empty `code` is not run. They run at start, every `dashboard.refresh_s` seconds, on **Refresh** (`POST /api/dashboard/refresh`), after a server change and after each chat answer.
 - Widget queries come from the configuration file, written by the operator. They run **without approval, in every mode**, because no LLM writes them. They **must only read** VTOM data: the harness cannot check JavaScript code.
+- **Detail on click.** A `ratio` or `counters` widget can have a `detail` query (`tool`, `arguments`, `path`, `columns`, `filter_key`, `ask`, `max_rows` up to 2000). It returns a list of objects (the engines, the agents, the jobs). A click on the widget opens a panel with this list and a text filter. A click on a counters label (or a bar segment) keeps the rows whose `filter_key` (default `status`) equals the label. A click on a row puts `ask` in the chat input. `POST /api/dashboard/detail {widget, label}` runs the query on the active server, with the same rules as a widget. Without a `detail` query, a click puts a question about the widget in the chat input.
+- Tables whose columns contain `job` show as a job list: job name, time, environment and application, a coloured edge for the status.
 - Widget results are not sent to the LLM and are not masked.
 - Audit: a `dashboard_error` record (`widget`, `error`) when the error of a widget appears or changes. Successful refreshes are not audited.
 - `hfv dashboard [--server ID]` runs the widgets once in the terminal and shows their data or errors. Exit code 2 if a widget fails.
@@ -549,7 +551,7 @@ The **Settings** button opens a panel that edits the whole configuration file.
 
 The harness has five ready-made widgets: engines ON (`ratio`), agents OK (`ratio`), jobs per status (`counters`), jobs in error (`table` with `ask`), jobs running (`table`). The query of a widget depends on the VTOM API of the server, so the LLM writes it.
 
-- **Add the recommended widgets** adds the missing ones to a server, then writes the query of each widget that has an empty `code`. **Write with the assistant** does it for one widget, also a custom one (the LLM uses its title and columns).
+- **Add the recommended widgets** adds the missing ones to a server, then writes the query of each widget that has an empty `code`, and the `detail` query of engines, agents and jobs per status. **Write with the assistant** does it for one widget, also a custom one (the LLM uses its title and columns).
 - Code Mode servers only. The LLM gets **only** `vtom_search` and `vtom_schema`, at most 8 rounds. It answers with the code. It never calls `vtom_execute`.
 - The harness refuses code that calls an operation whose name starts with a write verb (`create`, `update`, `delete`, `run`, `hold`, `release`...). Otherwise it runs the code once with `vtom_execute` and checks the shape (§10.5). On a failure, it sends the error and the start of the masked result to the LLM. Three versions of the code at most.
 - Tool results, errors and results are masked (§7) before they go to the LLM.

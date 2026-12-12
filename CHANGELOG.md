@@ -16,6 +16,9 @@ The project uses [Semantic Versioning](https://semver.org/).
 - Light, dark and automatic theme; new web design.
 - Recommended dashboard widgets (engines, agents, jobs per status, jobs in error, jobs running). The assistant writes and tests each query from the VTOM API of a Code Mode server. **Write with the assistant** and **Test the widget** buttons for each widget.
 
+- Detail on click: engines, agents and jobs per status open the list of their objects, filtered by the clicked status. A row click asks the assistant.
+- New job lists for jobs in error and jobs running: job name, time, environment and application chips, coloured status edge.
+
 ### Fixed
 
 - Dashboard stuck on loading: widgets run one at a time, with a 30 s limit each, and each card shows as soon as it is ready. Widgets with empty code are not run.

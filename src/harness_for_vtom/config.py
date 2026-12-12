@@ -37,6 +37,22 @@ class LLMConfig(_Strict):
     force_unknown_model: bool = False
 
 
+class WidgetDetail(_Strict):
+    """Query run when the operator clicks a ratio or counters widget (SPEC §10.5).
+
+    It returns the list of the objects behind the numbers. It must only read VTOM data."""
+
+    tool: str = "vtom_execute"
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    path: str | None = None
+    columns: list[str] = Field(default_factory=list)
+    filter_key: str = "status"
+    """counters: key of the rows compared to the clicked label."""
+    ask: str | None = None
+    """Question put in the chat on a row click. {key} is replaced by the row value."""
+    max_rows: int = Field(default=500, ge=1, le=2000)
+
+
 class WidgetConfig(_Strict):
     """One dashboard widget (SPEC §10.5). Its query must only read VTOM data."""
 
@@ -52,6 +68,8 @@ class WidgetConfig(_Strict):
     ask: str | None = None
     """table: question put in the chat on a row click. {key} is replaced by the row value."""
     max_rows: int = Field(default=50, ge=1, le=500)
+    detail: WidgetDetail | None = None
+    """ratio and counters: list of the objects, shown on a click."""
 
     @field_validator("id")
     @classmethod

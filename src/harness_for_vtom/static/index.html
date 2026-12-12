@@ -128,14 +128,15 @@
   .servers { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 18px; }
   .servers .srv { display: flex; align-items: center; gap: 8px; font-size: 13px; }
   .servers .srv small { color: var(--muted); font-size: 12px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
+  @media (max-width: 1350px) and (min-width: 1101px), (max-width: 760px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .panel {
     background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
     box-shadow: var(--shadow); min-width: 0;
   }
   .panel.wide { grid-column: 1 / -1; }
   .panel.span2 { grid-column: span 2; }
-  @media (max-width: 640px) { .panel.span2 { grid-column: 1 / -1; } }
+  @media (max-width: 480px) { .grid { grid-template-columns: 1fr; } .panel.span2 { grid-column: 1 / -1; } }
   .panel h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; }
   .panel h2 .count { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; }
   .panel.err { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
@@ -187,6 +188,61 @@
   .empty p { color: var(--muted); margin: 0 0 16px; max-width: 60ch; }
   .skeleton { height: 120px; border-radius: 8px; background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2)); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
   @keyframes shimmer { to { background-position: -200% 0; } }
+
+  /* Clickable panels */
+  .panel.clickable { cursor: pointer; transition: border-color .15s; }
+  .panel.clickable:hover, .panel.clickable:focus-visible { border-color: var(--accent); outline: none; }
+  .panel.clickable h2::after { content: "›"; margin-left: 6px; color: var(--faint); font-size: 16px; line-height: 1; }
+  .panel.clickable h2:not(:has(.count))::after { margin-left: auto; }
+  .panel.clickable:hover h2::after { color: var(--accent); }
+  .legend .pick { cursor: pointer; border-radius: 6px; padding: 2px 6px; margin: -2px -6px; }
+  .legend .pick:hover, .legend .pick:focus-visible { background: var(--surface-2); outline: none; }
+  .stack > i.pick { cursor: pointer; }
+  .stack > i.pick:hover { filter: brightness(1.15); }
+  .grid > .panel.half { grid-column: span 2; }
+  @media (max-width: 1350px) and (min-width: 1101px), (max-width: 760px) { .grid > .panel.half { grid-column: 1 / -1; } }
+
+  /* Job lists: one line per job, the status as a coloured edge */
+  .jobs { list-style: none; margin: 0 -16px; padding: 0; border-top: 1px solid var(--line); max-height: 400px; overflow-y: auto; }
+  .jobs li {
+    display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 9px 16px 9px 13px;
+    border-left: 3px solid var(--edge, var(--line)); border-bottom: 1px solid var(--line);
+  }
+  .jobs li:last-child { border-bottom: 0; }
+  .jobs:last-child { margin-bottom: -14px; border-radius: 0 0 12px 12px; }
+  .jobs + .hint { border-top: 1px solid var(--line); margin: 0 -16px; padding: 9px 16px 0; }
+  .jobs li.ask { cursor: pointer; }
+  .jobs li.ask:hover, .jobs li.ask:focus-visible { background: var(--surface-2); outline: none; }
+  .jobs .name { font: 600 13px/1.35 var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+  .jobs .when { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+  .jobs .meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+  .chip { display: inline-flex; align-items: center; padding: 0 7px; border-radius: 5px; background: var(--surface-2); color: var(--muted); font-size: 11.5px; line-height: 19px; }
+  .chip.prod { color: var(--prod); background: var(--bad-soft); font-weight: 600; }
+  .jobs .ask-icon { opacity: 0; color: var(--accent); font-size: 12px; font-family: var(--font); font-weight: 600; }
+  .jobs li.ask:hover .ask-icon, .jobs li.ask:focus-visible .ask-icon { opacity: 1; }
+  .edge-bad { --edge: var(--bad); } .edge-run { --edge: var(--run); } .edge-warn { --edge: var(--wait); }
+  .edge-hold { --edge: var(--hold); } .edge-ok { --edge: var(--ok); } .edge-none { --edge: var(--line-strong); }
+  .live { width: 7px; height: 7px; border-radius: 50%; background: var(--run); flex: none; animation: live 1.6s ease-in-out infinite; }
+  @keyframes live { 0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--run) 50%, transparent); } 50% { box-shadow: 0 0 0 4px transparent; } }
+  .all-clear { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; padding: 14px 0 4px; }
+  .all-clear svg { width: 22px; height: 22px; color: var(--ok); flex: none; }
+  .head-badge { font-weight: 650; font-size: 12px; padding: 0 8px; border-radius: 10px; line-height: 20px; margin-left: auto; font-variant-numeric: tabular-nums; }
+  .head-badge.bad { color: var(--bad); background: var(--bad-soft); } .head-badge.run { color: var(--run); background: var(--accent-soft); }
+  .head-badge.none { color: var(--muted); background: var(--surface-2); }
+
+  /* Detail sheet */
+  .sheet-back { position: fixed; inset: 0; background: rgba(8, 14, 24, .5); z-index: 20; display: none; place-items: center; padding: 24px; }
+  .sheet-back.open { display: grid; }
+  .sheet { width: min(980px, 100%); max-height: min(760px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0, 0, 0, .3); }
+  .sheet header { display: flex; align-items: center; gap: 10px; padding: 16px 18px 12px; }
+  .sheet header h2 { font: 600 17px/1.2 var(--font-display); margin: 0; }
+  .sheet .tools { display: flex; gap: 10px; align-items: center; padding: 0 18px 12px; flex-wrap: wrap; }
+  .sheet .tools input { flex: 1; min-width: 180px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+  .sheet .tools input:focus { outline: none; border-color: var(--accent); }
+  .sheet .body { overflow: auto; border-top: 1px solid var(--line); flex: 1; min-height: 120px; }
+  .sheet .body .tbl { margin: 0; border-top: 0; max-height: none; overflow: visible; }
+  .sheet .foot { padding: 10px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+  .sheet .loading { padding: 24px 18px; }
 
   /* Chat */
   .chat-head { display: flex; align-items: center; gap: 6px; padding: 12px 14px 10px 18px; border-bottom: 1px solid var(--line); }
@@ -359,6 +415,22 @@
   </section>
 </div>
 
+<div class="sheet-back" id="sheet-back">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <header>
+      <h2 id="sheet-title"></h2>
+      <span class="chip" id="sheet-label" hidden></span>
+      <span class="spacer"></span>
+      <span class="hint num" id="sheet-count"></span>
+      <button id="sheet-close" class="btn quiet icon" type="button" aria-label="Close">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>
+      </button>
+    </header>
+    <div class="tools"><input id="sheet-filter" type="search" autocomplete="off"></div>
+    <div class="body" id="sheet-body"></div>
+    <div class="foot" id="sheet-foot"></div>
+  </div>
+</div>
 <div class="overlay" id="overlay"></div>
 <aside class="drawer" id="drawer" aria-hidden="true" aria-labelledby="set-title">
   <header>
@@ -536,8 +608,78 @@ function gauge(value, total) {
   box.append(s, read);
   return box;
 }
+function askChat(text) {
+  input.value = text; input.focus(); input.dispatchEvent(new Event("input"));
+}
+// A click on a ratio or counters widget: the detail query if there is one, else the assistant.
+function openDetail(w, label) {
+  if (w.has_detail) { showSheet(w, label); return; }
+  askChat(label == null ? fmt(L.dash_detail_prompt, {title: w.title})
+    : fmt(L.dash_detail_prompt_label, {title: w.title, label}));
+}
+function clickable(node, action) {
+  node.tabIndex = 0;
+  node.addEventListener("click", (e) => { e.stopPropagation(); action(); });
+  node.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); action(); }
+  });
+}
+const TIME_COLS = /^(since|start|started|end|date|time|heure|début|debut|depuis|last|updated)/i;
+const STATUS_COLS = /status|statut|state|état|etat/i;
+function isJobList(columns) { return columns.includes("job"); }
+function jobList(w, rows, columns) {
+  const list = el("ul", "jobs");
+  const timeCol = columns.find((c) => TIME_COLS.test(c));
+  const statusCol = columns.find((c) => STATUS_COLS.test(c));
+  const running = /cours|running|run/i.test(w.id + " " + w.title);
+  // A status that every row shares is already in the title: show it only when it varies.
+  const varied = statusCol && new Set(rows.map((r) => r[statusCol])).size > 1;
+  for (const row of rows) {
+    const lvl = statusCol ? level(row[statusCol] || "") : running ? "lvl-run" : "lvl-none";
+    const li = el("li", "edge-" + lvl.slice(4) + (w.ask ? " ask" : ""));
+    const name = el("span", "name");
+    if (lvl === "lvl-run") name.appendChild(el("span", "live"));
+    name.appendChild(document.createTextNode(row.job || "—"));
+    if (w.ask) name.appendChild(el("span", "ask-icon", "?"));
+    li.append(name, el("span", "when", timeCol ? row[timeCol] || "" : ""));
+    const meta = el("div", "meta");
+    if (row.env) meta.appendChild(el("span", "chip" + (/prod/i.test(row.env) ? " prod" : ""), row.env));
+    if (row.app) meta.appendChild(el("span", "chip", row.app));
+    if (varied && row[statusCol]) meta.appendChild(el("span", "pill " + lvl, row[statusCol]));
+    for (const c of columns) {
+      if (["job", "env", "app", statusCol, timeCol].includes(c) || !row[c]) continue;
+      meta.appendChild(el("span", "", `${c}: ${row[c]}`));
+    }
+    li.appendChild(meta);
+    if (w.ask) clickable(li, () => askChat(fmt(w.ask, row)));
+    list.appendChild(li);
+  }
+  return list;
+}
+function table(columns, rows, ask) {
+  const box = el("div", "tbl"), t = el("table"), thead = el("thead"), head = el("tr");
+  for (const col of columns) head.appendChild(el("th", "", col));
+  thead.appendChild(head); t.appendChild(thead);
+  const tbody = el("tbody");
+  for (const row of rows) {
+    const tr = el("tr", ask ? "ask" : "");
+    for (const col of columns) {
+      const value = row[col] ?? "";
+      const td = el("td");
+      if (STATUS_COLS.test(col)) td.appendChild(el("span", "pill " + level(value), value));
+      else if (/job|name|nom|app|env|script|engine|agent|host|moteur/i.test(col)) { td.className = "mono"; td.textContent = value; }
+      else { td.className = "num"; td.textContent = value; }
+      tr.appendChild(td);
+    }
+    if (ask) clickable(tr, () => { closeSheet(); askChat(fmt(ask, row)); });
+    tbody.appendChild(tr);
+  }
+  t.appendChild(tbody); box.appendChild(t);
+  return box;
+}
+const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/></svg>';
 function widgetPanel(w) {
-  const cls = w.kind === "table" ? "wide" : w.kind === "counters" ? "span2" : "";
+  const cls = w.kind === "table" ? "half" : w.kind === "counters" ? "span2" : "";
   const [c, h] = panel(w.title, cls);
   if (!w.ok) {
     c.classList.add("err");
@@ -546,54 +688,100 @@ function widgetPanel(w) {
   }
   if (w.kind === "ratio") {
     c.appendChild(gauge(w.data.value, w.data.total));
+    c.classList.add("clickable");
+    clickable(c, () => openDetail(w, null));
   } else if (w.kind === "counters") {
     const total = w.data.reduce((a, [, n]) => a + n, 0);
     h.appendChild(el("span", "count num", num(total)));
+    c.classList.add("clickable");
+    clickable(c, () => openDetail(w, null));
     const bar = el("div", "stack"), legend = el("div", "legend");
     for (const [label, count] of w.data) {
       const color = level(label).replace("lvl-", "bg-");
-      const seg = el("i", color);
+      const seg = el("i", color + " pick");
       seg.style.flexGrow = String(count);
       seg.title = `${label}: ${count}`;
+      seg.addEventListener("click", (e) => { e.stopPropagation(); openDetail(w, label); });
       if (count > 0) bar.appendChild(seg);
-      const item = el("div");
+      const item = el("div", "pick");
       item.append(el("i", color), el("b", "", num(count)), el("span", "", label));
+      clickable(item, () => openDetail(w, label));
       legend.appendChild(item);
     }
     c.append(bar, legend);
   } else {
     const {columns, rows, total} = w.data;
-    h.appendChild(el("span", "count num",
+    const jobs = isJobList(columns);
+    const tone = /err|échec|echec|fail/i.test(w.id + " " + w.title) ? "bad"
+      : /cours|running|run/i.test(w.id + " " + w.title) ? "run" : "none";
+    if (jobs) h.appendChild(el("span", "head-badge " + (total ? tone : "none"), num(total)));
+    else h.appendChild(el("span", "count num",
       rows.length < total ? fmt(L.dash_rows, {shown: rows.length, total}) : num(total)));
-    if (!rows.length) { c.appendChild(el("div", "hint", "—")); return c; }
-    const box = el("div", "tbl"), table = el("table"), thead = el("thead"), head = el("tr");
-    for (const col of columns) head.appendChild(el("th", "", col));
-    thead.appendChild(head); table.appendChild(thead);
-    const tbody = el("tbody");
-    for (const row of rows) {
-      const tr = el("tr", w.ask ? "ask" : "");
-      for (const col of columns) {
-        const value = row[col] ?? "";
-        const td = el("td");
-        if (/status|statut|state|état|etat/i.test(col)) td.appendChild(el("span", "pill " + level(value), value));
-        else if (/job|name|nom|app|env|script/i.test(col)) { td.className = "mono"; td.textContent = value; }
-        else { td.className = "num"; td.textContent = value; }
-        tr.appendChild(td);
-      }
-      if (w.ask) {
-        tr.tabIndex = 0;
-        tr.onclick = tr.onkeydown = (e) => {
-          if (e.type === "keydown" && e.key !== "Enter") return;
-          input.value = fmt(w.ask, row); input.focus(); input.dispatchEvent(new Event("input"));
-        };
-      }
-      tbody.appendChild(tr);
+    if (!rows.length) {
+      const ok = el("div", "all-clear");
+      ok.innerHTML = CHECK;  // static icon
+      ok.appendChild(el("span", "", L.dash_no_rows));
+      c.appendChild(ok);
+      return c;
     }
-    table.appendChild(tbody); box.appendChild(table); c.appendChild(box);
-    if (w.ask) c.appendChild(el("div", "hint", L.dash_ask_hint));
+    c.appendChild(jobs ? jobList(w, rows, columns) : table(columns, rows, w.ask));
+    if (rows.length < total) c.appendChild(el("div", "hint", fmt(L.dash_rows, {shown: rows.length, total})));
+    else if (w.ask) c.appendChild(el("div", "hint", L.dash_ask_hint));
   }
   return c;
 }
+
+// -- detail sheet -------------------------------------------------------------------
+let sheetRows = [], sheetData = null, sheetOpener = null;
+function closeSheet() {
+  $("sheet-back").classList.remove("open");
+  if (sheetOpener) { sheetOpener.focus?.(); sheetOpener = null; }
+}
+function drawSheet() {
+  const body = $("sheet-body");
+  body.textContent = "";
+  if (!sheetData) return;
+  const q = $("sheet-filter").value.trim().toLowerCase();
+  const rows = q ? sheetRows.filter((r) => Object.values(r).some((v) => String(v).toLowerCase().includes(q))) : sheetRows;
+  $("sheet-count").textContent = q ? fmt(L.dash_rows, {shown: rows.length, total: sheetRows.length})
+    : sheetData.total > sheetRows.length ? fmt(L.dash_rows, {shown: sheetRows.length, total: sheetData.total}) : num(sheetRows.length);
+  if (!rows.length) {
+    const ok = el("div", "all-clear sheet-pad"); ok.style.padding = "24px 18px";
+    ok.appendChild(el("span", "", L.dash_no_rows)); body.appendChild(ok); return;
+  }
+  body.appendChild(table(sheetData.columns, rows, sheetData.ask));
+}
+async function showSheet(w, label) {
+  sheetOpener = document.activeElement;
+  sheetData = null; sheetRows = [];
+  $("sheet-title").textContent = w.title;
+  $("sheet-label").hidden = label == null;
+  $("sheet-label").textContent = label ?? "";
+  $("sheet-filter").value = ""; $("sheet-filter").placeholder = L.dash_detail_filter;
+  $("sheet-count").textContent = ""; $("sheet-foot").textContent = "";
+  const body = $("sheet-body");
+  body.textContent = "";
+  const sk = el("div", "loading"); sk.appendChild(el("div", "skeleton")); body.appendChild(sk);
+  $("sheet-back").classList.add("open");
+  $("sheet-close").focus();
+  const r = await api("/api/dashboard/detail", {widget: w.id, label});
+  if (!$("sheet-back").classList.contains("open")) return;
+  if (!r.ok || !r.data.ok) {
+    body.textContent = "";
+    const e = el("div", "err-text"); e.style.padding = "18px"; e.textContent = r.data.error || r.error;
+    body.appendChild(e); return;
+  }
+  sheetData = {...r.data.data, ask: r.data.ask};
+  sheetRows = sheetData.rows;
+  $("sheet-foot").textContent = sheetData.ask ? L.dash_ask_hint : "";
+  drawSheet();
+  $("sheet-filter").focus();
+}
+$("sheet-filter").addEventListener("input", drawSheet);
+$("sheet-close").onclick = closeSheet;
+$("sheet-back").addEventListener("click", (e) => { if (e.target === $("sheet-back")) closeSheet(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("sheet-back").classList.contains("open")) closeSheet(); });
+
 function renderDash() {
   const strip = $("servers");
   strip.textContent = "";
@@ -1004,13 +1192,22 @@ async function testWidget(srv, w) {
 async function buildWidget(srv, w) {
   setResult(w, null, L.set_w_building); lockWidget(w, true);
   const r = await api("/api/widget/build", {config: cfg, server_id: srv.id, widget: w});
-  lockWidget(w, false);
   const d = r.data;
   if (d.code) {
     w.arguments = {code: d.code}; touch();
     const ui = widgetUI.get(w);
     if (ui && ui.ta) ui.ta.value = d.code;
   }
+  // ratio and counters: then the detail query (the list behind the numbers).
+  if (d.ok && w.kind !== "table" && w.detail && !String((w.detail.arguments || {}).code || "").trim()) {
+    const rd = await api("/api/widget/build", {config: cfg, server_id: srv.id, widget: w, part: "detail"});
+    if (rd.data.code) {
+      w.detail.arguments = {code: rd.data.code}; touch();
+      const ui = widgetUI.get(w);
+      if (ui && ui.detailTa) ui.detailTa.value = rd.data.code;
+    }
+  }
+  lockWidget(w, false);
   if (d.ok) setResult(w, true, fmt(L.set_w_build_ok, {attempts: d.attempts, summary: summary(w.kind, d.preview.data)}));
   else setResult(w, false, d.attempts ? fmt(L.set_w_build_fail, {attempts: d.attempts, error: d.error}) : (d.error || r.error));
   return d;
@@ -1087,6 +1284,46 @@ function tabDashboard(c) {
         field(g, L.set_w_columns, cols);
         field(g, L.set_w_ask, text(w, "ask", {nullable: true}), null, true);
       }
+      let detailTa = null;
+      if (w.kind !== "table") {
+        const det = el("div", "field full");
+        det.appendChild(el("span", "", L.set_w_detail));
+        det.appendChild(el("small", "", L.set_w_detail_help));
+        if (!w.detail) {
+          const addD = btn(L.set_w_detail_add, () => {
+            w.detail = {tool: "vtom_execute", arguments: {code: ""}, path: null, columns: [], filter_key: "status", ask: null, max_rows: 500};
+            touch(); renderSettings();
+          }, "quiet");
+          addD.style.alignSelf = "flex-start";
+          det.appendChild(addD);
+        } else {
+          const d = w.detail;
+          detailTa = el("textarea"); detailTa.spellcheck = false; detailTa.rows = 5;
+          detailTa.value = (d.arguments || {}).code || "";
+          detailTa.oninput = () => { d.arguments = {code: detailTa.value}; touch(); };
+          det.appendChild(detailTa);
+          const dg = fields(det);
+          const dcols = el("input"); dcols.type = "text"; dcols.value = (d.columns || []).join(", ");
+          dcols.oninput = () => { d.columns = dcols.value.split(",").map((x) => x.trim()).filter(Boolean); touch(); };
+          field(dg, L.set_w_columns, dcols);
+          if (w.kind === "counters") field(dg, L.set_w_filter_key, text(d, "filter_key"));
+          field(dg, L.set_w_ask, text(d, "ask", {nullable: true}), null, true);
+          const drow = el("div", "row"); drow.style.alignItems = "center";
+          const dres = el("span", "result");
+          const dtest = btn(L.set_w_detail_test, async () => {
+            if (!String(d.arguments.code || "").trim()) { dres.className = "result bad"; dres.textContent = L.set_w_empty; return; }
+            dres.className = "result"; dres.textContent = L.set_testing; dtest.disabled = true;
+            const r = await api("/api/widget/test", {config: cfg, server_id: srv.id, widget: w, part: "detail"});
+            dtest.disabled = false;
+            dres.className = "result " + (r.data.ok ? "ok" : "bad");
+            dres.textContent = r.data.ok ? fmt(L.set_w_test_ok, {summary: summary("table", r.data.data)}) : (r.data.error || r.error);
+          }, "quiet");
+          const drm = btn(L.set_remove, () => { w.detail = null; touch(); renderSettings(); }, "danger quiet");
+          drow.append(dtest, dres, el("span", "spacer"), drm);
+          det.appendChild(drow);
+        }
+        g.appendChild(det);
+      }
       const actions = el("div", "row");
       actions.style.cssText = "align-items:center;margin-top:12px";
       const build = btn(L.set_w_build, () => buildWidget(srv, w));
@@ -1095,7 +1332,7 @@ function tabDashboard(c) {
       const res = el("span", "result");
       actions.append(build, test, res);
       sub.appendChild(actions);
-      widgetUI.set(w, {ta: codeOnly ? ta : null, res, buttons: codeOnly ? [build, test] : [test]});
+      widgetUI.set(w, {ta: codeOnly ? ta : null, detailTa, res, buttons: codeOnly ? [build, test] : [test]});
       box.appendChild(sub);
     });
   }
