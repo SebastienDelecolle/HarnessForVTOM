@@ -45,6 +45,7 @@ HELP_TEXT = """\
 Commands:
   /use <id>   Change the active server (clears the conversation)
   /servers    Show servers
+  /usage      Show LLM tokens, cost and context size
   /clear      Clear the conversation and the masking map
   /help       Show this help
   /exit       End the session
@@ -248,6 +249,25 @@ def _make_approval(
     return approve
 
 
+def _print_notice(message: str) -> None:
+    err.print(f"[yellow]{escape(message)}[/]")
+
+
+def _usage_text(agent: Agent) -> str:
+    """One line with the LLM usage of the session."""
+    u = agent.usage
+    if u.cost_known:
+        cost = f"cost ${u.cost_usd:.4f}"
+    elif u.cost_usd:
+        cost = f"cost at least ${u.cost_usd:.4f} (price unknown for some requests)"
+    else:
+        cost = "cost unknown"
+    return (
+        f"LLM usage: {u.requests} request(s), {u.input_tokens} input tokens, "
+        f"{u.output_tokens} output tokens, {cost}"
+    )
+
+
 def _print_tool(name: str, outcome: str, detail: str) -> None:
     colours = {"ok": "green", "error": "red", "denied": "red", "rejected": "yellow"}
     err.print(
@@ -388,6 +408,7 @@ async def _chat(cfg: HarnessConfig, server: str | None, force: bool) -> int:
             err.print("[bold red]Error:[/] no VTOM server is available.")
             return int(ExitCode.NO_SERVER)
         session.agent.on_tool = _print_tool
+        session.agent.on_notice = _print_notice
 
         # Server selection (SPEC §5.2): --server, then default_server, then ask.
         wanted = server or cfg.default_server
@@ -435,6 +456,8 @@ async def _chat(cfg: HarnessConfig, server: str | None, force: bool) -> int:
                 continue
             console.print(Markdown(answer))
     finally:
+        if session.agent.usage.requests:
+            err.print(f"[dim]{escape(_usage_text(session.agent))}[/]")
         await session.close()
     return int(ExitCode.OK)
 
@@ -450,6 +473,14 @@ async def _slash(session: Session, line: str) -> bool:
     elif command == "/servers":
         active = session.mcp.active.config.id
         console.print(_servers_table(session.mcp, active))
+    elif command == "/usage":
+        agent = session.agent
+        console.print(_usage_text(agent), markup=False)
+        console.print(
+            f"Context: about {agent.context_tokens()} tokens used, "
+            f"budget {agent.context_budget} tokens",
+            markup=False,
+        )
     elif command == "/clear":
         session.agent.reset()
         console.print("Conversation cleared.")
@@ -506,7 +537,10 @@ async def _ask(
             return int(ExitCode.NO_SERVER)
         if verbose or interactive:
             session.agent.on_tool = _print_tool
+        session.agent.on_notice = _print_notice
         answer = await _answer(session.agent, question, spinner=interactive, status=status)
+        if verbose:
+            err.print(escape(_usage_text(session.agent)))
     finally:
         await session.close()
     if sys.stdout.isatty():

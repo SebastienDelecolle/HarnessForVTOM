@@ -135,7 +135,16 @@ def test_chat_with_piped_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     Script(monkeypatch, LLMResponse(text="First answer"), LLMResponse(text="Second answer"))
     cfg = _write_config(tmp_path, default_server="vtom_test")
     commands = "\n".join(
-        ["/help", "/servers", "question one", "/clear", "/use vtom_down", "/nope", "question two"]
+        [
+            "/help",
+            "/servers",
+            "question one",
+            "/usage",
+            "/clear",
+            "/use vtom_down",
+            "/nope",
+            "question two",
+        ]
     )
     result = runner.invoke(cli.app, ["chat", "-c", str(cfg), "--no-color"], input=commands + "\n")
     assert result.exit_code == 0, result.output
@@ -147,6 +156,9 @@ def test_chat_with_piped_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert "Conversation cleared." in out
     assert "vtom_down is offline" in out
     assert "Unknown command: /nope" in out
+    assert "LLM usage: 1 request(s)" in out
+    assert "budget" in out
+    assert "LLM usage: 2 request(s)" in out  # summary at the end
 
 
 def test_chat_asks_for_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

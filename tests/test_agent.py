@@ -10,8 +10,8 @@ import pytest
 from harness_for_vtom.agent import Agent
 from harness_for_vtom.audit import AuditLog
 from harness_for_vtom.config import HarnessConfig, parse_config
-from harness_for_vtom.errors import LLMTimeoutError
-from harness_for_vtom.llm import LLMResponse, ToolCall
+from harness_for_vtom.errors import LLMError, LLMTimeoutError
+from harness_for_vtom.llm import LLMResponse, ToolCall, Usage
 from harness_for_vtom.masking import Masker
 from harness_for_vtom.mcp_manager import MCPManager, ServerStatus, ToolInfo
 
@@ -24,10 +24,18 @@ class ScriptedLLM:
 
     model = "test/scripted"
 
-    def __init__(self, *responses: LLMResponse | Exception) -> None:
+    def __init__(self, *responses: LLMResponse | Exception, window: int | None = None) -> None:
         self._responses = list(responses)
         self.requests: list[list[dict[str, Any]]] = []
         self.tools: list[list[dict[str, Any]]] = []
+        self._window = window
+
+    def context_window(self) -> int | None:
+        return self._window
+
+    def count_tokens(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> int:
+        """One token per 4 characters of message content, tools ignored."""
+        return sum(len(str(m.get("content") or "")) for m in messages) // 4
 
     async def complete(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
@@ -382,3 +390,89 @@ async def test_code_mode_supervised_shows_code(tmp_path: Path) -> None:
     llm = await _code_mode_run(tmp_path, "supervised", approve)
     assert asked == [UPDATE]
     assert '"updated"' in _tool_messages(llm.requests[1])[1]
+
+
+async def test_usage_is_cumulated_and_audited(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    llm = ScriptedLLM(
+        LLMResponse(text=None, tool_calls=[_call("list_jobs")], usage=Usage(100, 10, 0.001)),
+        LLMResponse(text="ok", usage=Usage(150, 20, 0.002)),
+        LLMResponse(text="ok", usage=Usage(50, 5, None)),
+    )
+    agent = _agent(config, llm, FakeMCP(config))
+    await agent.run("one")
+    assert (agent.usage.requests, agent.usage.input_tokens, agent.usage.output_tokens) == (
+        2,
+        250,
+        30,
+    )
+    assert agent.usage.cost_usd == pytest.approx(0.003)
+    assert agent.usage.cost_known
+    await agent.run("two")
+    assert not agent.usage.cost_known
+    record = next(r for r in _audit(tmp_path) if r["event"] == "llm_request")
+    assert record["input_tokens"] == 100
+    assert record["cost_usd"] == 0.001
+
+
+def test_budget_from_model_window(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    agent = _agent(config, ScriptedLLM(window=100_000), FakeMCP(config))
+    assert agent.context_budget == 90_000 - config.llm.max_tokens
+    agent = _agent(config, ScriptedLLM(window=None), FakeMCP(config))
+    assert agent.context_budget == 32_000 * 9 // 10 - config.llm.max_tokens
+    configured = _config(tmp_path, max_context_tokens=5_000)
+    assert _agent(configured, ScriptedLLM(), FakeMCP(configured)).context_budget == 5_000
+
+
+async def test_old_turns_are_dropped(tmp_path: Path) -> None:
+    config = _config(tmp_path, max_context_tokens=2_000)
+    big = "x" * 3_000  # about 750 tokens per message
+    llm = ScriptedLLM(*(LLMResponse(text=f"answer {i}") for i in range(4)))
+    agent = _agent(config, llm, FakeMCP(config))
+    notices: list[str] = []
+    agent.on_notice = notices.append
+    for i in range(4):
+        await agent.run(f"{big} question {i}")
+    last = llm.requests[-1]
+    assert last[0]["role"] == "system"
+    users = [m["content"] for m in last if m["role"] == "user"]
+    assert users[-1].endswith("question 3")
+    assert len(users) < 4
+    assert any("oldest exchange" in n for n in notices)
+    trim = [r for r in _audit(tmp_path) if r["event"] == "context_trim"]
+    assert trim and trim[0]["dropped_turns"] >= 1
+
+
+async def test_old_tool_results_are_removed(tmp_path: Path) -> None:
+    config = _config(tmp_path, max_context_tokens=2_000)
+    mcp = FakeMCP(config, result="y" * 4_000)  # about 1000 tokens per result
+    loop = LLMResponse(text=None, tool_calls=[_call("get_job_log")])
+    llm = ScriptedLLM(loop, loop, LLMResponse(text="done"))
+    agent = _agent(config, llm, mcp)
+    assert await agent.run("logs") == "done"
+    contents = _tool_messages(llm.requests[-1])
+    assert contents[0] == "[result removed to fit the context window]"
+    assert contents[-1].startswith("y")
+
+
+async def test_message_too_large(tmp_path: Path) -> None:
+    config = _config(tmp_path, max_context_tokens=2_000)
+    agent = _agent(config, ScriptedLLM(LLMResponse(text="never")), FakeMCP(config))
+    with pytest.raises(LLMError, match="context budget"):
+        await agent.run("z" * 20_000)
+    assert agent.history == []
+
+
+async def test_rollback_after_trim(tmp_path: Path) -> None:
+    config = _config(tmp_path, max_context_tokens=2_000)
+    big = "x" * 3_000
+    llm = ScriptedLLM(LLMResponse(text="a"), LLMResponse(text="b"), LLMTimeoutError("timeout"))
+    agent = _agent(config, llm, FakeMCP(config))
+    await agent.run(f"{big} one")
+    await agent.run(f"{big} two")
+    with pytest.raises(LLMTimeoutError):
+        await agent.run(f"{big} three")
+    users = [m["content"] for m in agent.history if m["role"] == "user"]
+    assert not any(u.endswith("three") for u in users)
+    assert agent.history[-1]["content"] == "b"

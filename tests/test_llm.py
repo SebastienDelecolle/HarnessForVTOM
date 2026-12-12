@@ -125,3 +125,27 @@ async def test_error_mapping(
     with pytest.raises(expected) as info:
         await client.complete([], [])
     assert "sk-secret-123" not in str(info.value)
+
+
+async def test_usage_and_cost_from_litellm(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TEST_LLM_KEY", "sk-x")
+    client = LLMClient(LLMConfig(model="deepseek/deepseek-chat", api_key_env="TEST_LLM_KEY"))
+    real = litellm.acompletion
+
+    async def mocked(**kwargs: Any) -> Any:
+        return await real(**kwargs, mock_response="hello")
+
+    monkeypatch.setattr(litellm, "acompletion", mocked)
+    result = await client.complete([{"role": "user", "content": "hi"}], [])
+    assert result.text == "hello"
+    assert result.usage.input_tokens > 0
+    assert result.usage.output_tokens > 0
+    assert result.usage.cost_usd is not None and result.usage.cost_usd > 0
+
+
+def test_context_window_and_token_count() -> None:
+    known = LLMClient(LLMConfig(model="deepseek/deepseek-chat"))
+    assert (known.context_window() or 0) > 10_000
+    assert LLMClient(LLMConfig(model="nobody/unknown-model")).context_window() is None
+    messages = [{"role": "user", "content": "hello " * 100}]
+    assert 50 < known.count_tokens(messages, []) < 400

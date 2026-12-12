@@ -129,6 +129,7 @@ default_server: vtom_test               # optional
 agent:
   max_tool_iterations: 10
   max_tool_result_chars: 20000
+  max_context_tokens: null              # null: computed from the model (§9.1)
   on_server_switch: clear               # clear (v1 only)
 
 masking:
@@ -359,7 +360,7 @@ One JSON object per line. Fields:
 | `ts` | ISO 8601 timestamp, UTC |
 | `session_id` | UUID per session |
 | `os_user` | Operating-system user name |
-| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `error`, `session_end` |
+| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `error`, `session_end` |
 | `server_id` | Active server id |
 | `server_mode` | Mode of the active server |
 | `model` | LLM model string |
@@ -368,6 +369,9 @@ One JSON object per line. Fields:
 | `decision` | `allow`, `deny`, `approved`, `rejected` |
 | `result_status` | `ok` or `error` |
 | `duration_ms` | Duration of the call |
+| `input_tokens`, `output_tokens` | Tokens of one LLM request (`llm_request`) |
+| `cost_usd` | Cost of one LLM request, `null` if the price is unknown (`llm_request`) |
+| `tokens_before`, `tokens_after`, `budget`, `dropped_turns`, `removed_results` | History trimming (`context_trim`) |
 
 The audit log **never** contains LLM API keys or MCP authentication headers.
 
@@ -394,6 +398,26 @@ The audit log **never** contains LLM API keys or MCP authentication headers.
 
 The system prompt is stored in `src/harness_for_vtom/prompts/system.md` and is versioned with the code.
 
+### 9.1 Context budget
+
+Before each LLM call (step 3), the agent keeps the request inside a token budget.
+
+- Budget: `agent.max_context_tokens` if set. Else 90 % of the model input window (from LiteLLM) minus `llm.max_tokens`. If LiteLLM does not know the model, the window is 32 000 tokens.
+- Token count: `litellm.token_counter` on the history and the tool definitions.
+
+If the request is over the budget:
+
+1. Remove the oldest complete exchanges. The system message and the current exchange stay.
+2. Replace the oldest tool results of the current exchange with `[result removed to fit the context window]`.
+3. If the request is still over the budget: stop the turn with an error. The user shortens the message or runs `/clear`.
+
+Each trim writes a `context_trim` audit record and shows a notice to the user.
+
+### 9.2 Usage and cost
+
+- Each LLM response gives its input and output tokens. LiteLLM computes the cost from its price table.
+- The agent adds them up for the session. `/usage` shows the totals and the context size. `chat` shows the totals at the end. `ask --verbose` shows them on stderr.
+
 ---
 
 ## 10. CLI
@@ -416,6 +440,7 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 |---|---|
 | `/use <id>` | Change active server (§5.2) |
 | `/servers` | Show servers |
+| `/usage` | Show LLM tokens, cost and context size |
 | `/clear` | Clear history and masking map |
 | `/help` | Show commands |
 | `/exit` | End session |

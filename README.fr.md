@@ -77,7 +77,9 @@ hfv chat --server vtom_test
 hfv ask "Pourquoi le job BACKUP_DB est-il en erreur ?" --server vtom_prod
 ```
 
-En session `chat` : `/use <id>`, `/servers`, `/clear`, `/help`, `/exit`. Ctrl+C arrête la réponse en cours.
+En session `chat` : `/use <id>`, `/servers`, `/usage`, `/clear`, `/help`, `/exit`. Ctrl+C arrête la réponse en cours.
+
+Une longue session reste dans la fenêtre de contexte du modèle : les échanges les plus anciens sont retirés en premier, avec un message. `/usage` affiche les tokens, le coût et la taille du contexte.
 
 Sur un serveur `supervised`, chaque outil d'action (par exemple `hold_job`) demande une validation : `[y] approve once / [n] deny`.
 

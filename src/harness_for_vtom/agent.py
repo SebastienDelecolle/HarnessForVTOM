@@ -13,14 +13,42 @@ from . import guards
 from .audit import AuditLog
 from .config import HarnessConfig, check_env_vars
 from .contract import CLASSIC, CODE_MODE
-from .errors import HarnessError
+from .errors import HarnessError, LLMError
 from .guards import Decision
-from .llm import LLMClient, ToolCall, mcp_tool_to_openai
+from .llm import LLMClient, LLMResponse, ToolCall, mcp_tool_to_openai
 from .masking import Masker
 from .mcp_manager import MCPManager, ServerState
 
 # Called with (server_label, server_mode, tool_name, unmasked_arguments). Returns approval.
 ApprovalCallback = Callable[[str, str, str, dict[str, Any]], Awaitable[bool]]
+
+# Called with a short message when the history is trimmed, for display only.
+NoticeCallback = Callable[[str], None]
+
+FALLBACK_CONTEXT_TOKENS = 32_000  # used when LiteLLM does not know the model
+REMOVED_RESULT = "[result removed to fit the context window]"
+
+
+@dataclass
+class SessionUsage:
+    """Cumulated LLM usage of a session."""
+
+    requests: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    cost_known: bool = True
+    """False if the price of at least one request is unknown."""
+
+    def add(self, response: LLMResponse) -> None:
+        self.requests += 1
+        self.input_tokens += response.usage.input_tokens
+        self.output_tokens += response.usage.output_tokens
+        if response.usage.cost_usd is None:
+            self.cost_known = False
+        else:
+            self.cost_usd += response.usage.cost_usd
+
 
 # Called with (tool_name, outcome, detail) after each tool call, for display only.
 # outcome: "ok", "error", "denied" or "rejected".
@@ -49,6 +77,27 @@ class Agent:
         self._approve = approve  # None = non-interactive: ASK becomes DENY
         self.history: list[dict[str, Any]] = []
         self.on_tool: ToolCallback | None = None
+        self.on_notice: NoticeCallback | None = None
+        self.usage = SessionUsage()
+        self.context_budget = self._compute_budget()
+
+    def _compute_budget(self) -> int:
+        """Token budget for the history (SPEC §9.1)."""
+        configured = self._config.agent.max_context_tokens
+        if configured is not None:
+            return configured
+        window = self._llm.context_window() or FALLBACK_CONTEXT_TOKENS
+        # Keep room for the answer and a 10 % margin for token count errors.
+        return max(2_000, int(window * 0.9) - self._config.llm.max_tokens)
+
+    def context_tokens(self, state: ServerState | None = None) -> int:
+        """Current size of the history plus the tool definitions, in tokens."""
+        state = state or self._mcp.active
+        return self._llm.count_tokens(self.history, self._tools(state))
+
+    @staticmethod
+    def _tools(state: ServerState) -> list[dict[str, Any]]:
+        return [mcp_tool_to_openai(t.name, t.description, t.input_schema) for t in state.tools]
 
     def reset(self) -> None:
         """Clear history and masking map (server switch, /clear)."""
@@ -82,31 +131,44 @@ class Agent:
         On an LLM or harness error the turn is removed from the history, an audit
         record is written and the error is raised to the caller."""
         state = self._mcp.active
-        start_len = len(self.history)
+        first_turn = not self.history
+        user = {"role": "user", "content": self._masker.mask(user_message)}
         try:
-            return await self._run_turn(state, user_message)
+            return await self._run_turn(state, user)
         except HarnessError as exc:
-            del self.history[start_len:]
+            self._rollback(user, first_turn)
             self._audit_event("error", state, error=str(exc), error_type=type(exc).__name__)
             raise
         except BaseException:
             # Interrupted (Ctrl+C) or unexpected error: keep the history consistent.
-            del self.history[start_len:]
+            self._rollback(user, first_turn)
             raise
 
-    async def _run_turn(self, state: ServerState, user_message: str) -> str:
-        # Steps 1-2: mask the message and append it to the history.
+    def _rollback(self, user: dict[str, Any], first_turn: bool) -> None:
+        """Remove the current turn. Trimming may have moved it, so find it by identity."""
+        if first_turn:
+            self.history.clear()
+            return
+        for index, message in enumerate(self.history):
+            if message is user:
+                del self.history[index:]
+                return
+
+    async def _run_turn(self, state: ServerState, user: dict[str, Any]) -> str:
+        # Steps 1-2: mask the message (done by the caller) and append it to the history.
         if not self.history:
             self.history.append(self._system_message(state))
-        self.history.append({"role": "user", "content": self._masker.mask(user_message)})
+        self.history.append(user)
 
-        tools = [mcp_tool_to_openai(t.name, t.description, t.input_schema) for t in state.tools]
+        tools = self._tools(state)
         max_iterations = self._config.agent.max_tool_iterations
         iterations = 0
         while True:
             # Step 3: call the LLM with the history and the active server tools.
+            self._fit_context(state, tools)
             started = time.monotonic()
             response = await self._llm.complete(self.history, tools)
+            self.usage.add(response)
             self._audit_event(
                 "llm_request",
                 state,
@@ -114,6 +176,9 @@ class Agent:
                 tools=len(tools),
                 tool_calls=len(response.tool_calls),
                 duration_ms=_elapsed_ms(started),
+                input_tokens=response.usage.input_tokens,
+                output_tokens=response.usage.output_tokens,
+                cost_usd=response.usage.cost_usd,
             )
             self.history.append(response.to_message())
 
@@ -137,6 +202,58 @@ class Agent:
                 self._audit_event("error", state, error=message, error_type="MaxIterations")
                 return message
             # Step 7: loop.
+
+    def _fit_context(self, state: ServerState, tools: list[dict[str, Any]]) -> None:
+        """Keep the history inside the token budget (SPEC §9.1).
+
+        1. Remove the oldest complete turns. The system message and the current turn stay.
+        2. Then replace the oldest tool results of the current turn with a short note.
+        3. If the request is still too large, raise LLMError."""
+        budget = self.context_budget
+        before = self._llm.count_tokens(self.history, tools)
+        if before <= budget:
+            return
+        tokens = before
+        dropped_turns = 0
+        removed_results = 0
+
+        user_indexes = [i for i, m in enumerate(self.history) if m["role"] == "user"]
+        while tokens > budget and len(user_indexes) > 1:
+            end = user_indexes[1]
+            del self.history[user_indexes[0] : end]
+            dropped_turns += 1
+            user_indexes = [i for i, m in enumerate(self.history) if m["role"] == "user"]
+            tokens = self._llm.count_tokens(self.history, tools)
+
+        for message in self.history:
+            if tokens <= budget:
+                break
+            if message["role"] == "tool" and message["content"] != REMOVED_RESULT:
+                message["content"] = REMOVED_RESULT
+                removed_results += 1
+                tokens = self._llm.count_tokens(self.history, tools)
+
+        self._audit_event(
+            "context_trim",
+            state,
+            tokens_before=before,
+            tokens_after=tokens,
+            budget=budget,
+            dropped_turns=dropped_turns,
+            removed_results=removed_results,
+        )
+        if tokens > budget:
+            raise LLMError(
+                f"the request needs about {tokens} tokens, more than the context budget "
+                f"({budget}). Shorten the message or start a new conversation with /clear."
+            )
+        parts = []
+        if dropped_turns:
+            parts.append(f"{dropped_turns} oldest exchange(s) removed")
+        if removed_results:
+            parts.append(f"{removed_results} old tool result(s) removed")
+        if self.on_notice is not None:
+            self.on_notice(f"Context limit reached: {', '.join(parts)}.")
 
     def _notify(self, tool: str, outcome: str, detail: str = "") -> None:
         if self.on_tool is not None:

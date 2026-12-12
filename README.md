@@ -87,7 +87,9 @@ hfv ask "Why did job BACKUP_DB fail last night?" --server vtom_prod
 hfv servers
 ```
 
-In a chat session: `/use <id>`, `/servers`, `/clear`, `/help`, `/exit`. Ctrl+C stops the current answer.
+In a chat session: `/use <id>`, `/servers`, `/usage`, `/clear`, `/help`, `/exit`. Ctrl+C stops the current answer.
+
+Long sessions stay inside the context window of the model: the oldest exchanges are removed first, with a notice. `/usage` shows the tokens, the cost and the context size.
 
 On a `supervised` server, every action tool (for example `hold_job`) shows an approval prompt: `[y] approve once / [n] deny`.
 

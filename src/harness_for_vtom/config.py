@@ -68,6 +68,8 @@ class MCPServerConfig(_Strict):
 class AgentConfig(_Strict):
     max_tool_iterations: int = 10
     max_tool_result_chars: int = 20000
+    max_context_tokens: int | None = Field(default=None, gt=1000)
+    """Token budget for the history sent to the LLM. None: computed from the model."""
     on_server_switch: Literal["clear"] = "clear"
 
 

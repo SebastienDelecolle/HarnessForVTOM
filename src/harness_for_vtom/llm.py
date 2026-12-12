@@ -30,9 +30,20 @@ class ToolCall:
 
 
 @dataclass(frozen=True)
+class Usage:
+    """Token count and cost of one LLM request."""
+
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float | None = None
+    """None if LiteLLM does not know the price of the model."""
+
+
+@dataclass(frozen=True)
 class LLMResponse:
     text: str | None
     tool_calls: list[ToolCall] = field(default_factory=list)
+    usage: Usage = field(default_factory=Usage)
 
     def to_message(self) -> dict[str, Any]:
         """Return the assistant message to append to the history (OpenAI format)."""
@@ -57,6 +68,14 @@ def mcp_tool_to_openai(name: str, description: str, input_schema: dict[str, Any]
     }
 
 
+def _litellm() -> Any:
+    """Import LiteLLM lazily (slow import) and silence its console messages."""
+    import litellm
+
+    litellm.suppress_debug_info = True
+    return litellm
+
+
 class LLMClient:
     def __init__(self, config: LLMConfig) -> None:
         self._config = config
@@ -67,7 +86,7 @@ class LLMClient:
 
     def check_function_calling(self, *, force: bool = False) -> bool:
         """SPEC §4.2. Return True if forced (caller shows a warning)."""
-        import litellm
+        litellm = _litellm()
 
         try:
             supported = bool(litellm.supports_function_calling(model=self._config.model))
@@ -82,6 +101,33 @@ class LLMClient:
             "Harness for VTOM requires it."
         )
 
+    def context_window(self) -> int | None:
+        """Maximum input tokens of the model, or None if LiteLLM does not know it."""
+        litellm = _litellm()
+
+        try:
+            info = litellm.get_model_info(model=self._config.model)
+        except Exception:
+            return None
+        value = info.get("max_input_tokens") or info.get("max_tokens")
+        return int(value) if isinstance(value, int) and value > 0 else None
+
+    def count_tokens(self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> int:
+        """Estimate the input tokens of a request. Fall back to 4 characters per token."""
+        litellm = _litellm()
+
+        try:
+            return int(
+                litellm.token_counter(
+                    model=self._config.model,
+                    messages=messages,
+                    tools=tools or None,
+                )
+            )
+        except Exception:
+            size = len(json.dumps(messages, ensure_ascii=False)) + len(json.dumps(tools))
+            return size // 4
+
     def _api_key(self) -> str | None:
         env = self._config.api_key_env
         return os.environ.get(env) if env else None
@@ -93,9 +139,7 @@ class LLMClient:
 
         Provider errors are converted to LLMError subclasses. Error messages never
         contain the API key."""
-        import litellm
-
-        litellm.suppress_debug_info = True
+        litellm = _litellm()
         kwargs: dict[str, Any] = {
             "model": self._config.model,
             "messages": messages,
@@ -116,7 +160,25 @@ class LLMClient:
             response = await litellm.acompletion(**kwargs)
         except Exception as exc:
             raise _map_error(exc, api_key) from None
-        return _parse_response(response)
+        parsed = _parse_response(response)
+        return LLMResponse(parsed.text, parsed.tool_calls, _usage(response))
+
+
+def _usage(response: Any) -> Usage:
+    litellm = _litellm()
+
+    usage = _field(response, "usage")
+    input_tokens = _field(usage, "prompt_tokens") if usage is not None else None
+    output_tokens = _field(usage, "completion_tokens") if usage is not None else None
+    try:
+        cost: float | None = float(litellm.completion_cost(completion_response=response))
+    except Exception:
+        cost = None
+    return Usage(
+        input_tokens=input_tokens if isinstance(input_tokens, int) else 0,
+        output_tokens=output_tokens if isinstance(output_tokens, int) else 0,
+        cost_usd=cost,
+    )
 
 
 def _clean(message: str, api_key: str | None) -> str:

@@ -45,6 +45,7 @@ default_server: vtom_test
 agent:
   max_tool_iterations: 10
   max_tool_result_chars: 20000
+  max_context_tokens: null             # token budget for the history; null = from the model
   on_server_switch: clear
 
 masking:
