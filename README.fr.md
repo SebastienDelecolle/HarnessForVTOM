@@ -14,7 +14,7 @@ Agent IA en ligne de commande pour les exploitants VTOM. Compatible avec tout LL
 
 ## Installation
 
-Le paquet `harness-for-vtom` est publié sur [PyPI](https://pypi.org/project/harness-for-vtom/).
+Le paquet n'est pas publié sur PyPI. Installe-le depuis GitHub. Git n'est pas nécessaire : remplace l'URL `git+https` par `https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip`.
 
 Python n'est pas nécessaire sur le poste : [uv](https://docs.astral.sh/uv/) télécharge son propre Python géré.
 
@@ -22,7 +22,7 @@ Python n'est pas nécessaire sur le poste : [uv](https://docs.astral.sh/uv/) té
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
-uv tool install --python 3.12 harness-for-vtom
+uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
 hfv --help
 ```
 
@@ -37,7 +37,7 @@ Aucun droit administrateur n'est nécessaire.
 2. Ferme PowerShell, puis ouvre une nouvelle fenêtre.
 3. Installe le harnais :
    ```powershell
-   uv tool install --python 3.12 harness-for-vtom
+   uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
    ```
 4. Si `hfv` est introuvable, exécute `uv tool update-shell`, puis ouvre une nouvelle fenêtre.
 5. Vérifie l'installation : `hfv --help`.
@@ -47,16 +47,16 @@ Derrière un proxy d'entreprise, définis `HTTPS_PROXY` avant l'étape 3. Si le 
 ### Mise à jour et désinstallation
 
 ```bash
-uv tool upgrade harness-for-vtom
+uv tool install --python 3.12 --reinstall --refresh git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
 uv tool uninstall harness-for-vtom
 ```
 
-### Version de développement
+### Version figée
 
-La branche `main` peut contenir des changements pas encore publiés. Git n'est pas nécessaire :
+La branche `main` reçoit chaque changement. Pour installer une version étiquetée, par exemple `v0.1.0` :
 
 ```bash
-uv tool install --python 3.12 --reinstall --refresh https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
+uv tool install --python 3.12 --reinstall git+https://github.com/SebastienDelecolle/HarnessForVTOM@v0.1.0
 ```
 
 Notes de version : [CHANGELOG.md](CHANGELOG.md) (en anglais).

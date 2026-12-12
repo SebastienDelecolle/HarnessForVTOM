@@ -16,7 +16,7 @@ French version: [README.fr.md](https://github.com/SebastienDelecolle/HarnessForV
 
 ## Install
 
-The package `harness-for-vtom` is published on [PyPI](https://pypi.org/project/harness-for-vtom/).
+The package is not published on PyPI. Install it from GitHub. Git is not necessary: replace the `git+https` URL with `https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip`.
 
 You do not need Python on the machine: [uv](https://docs.astral.sh/uv/) downloads its own managed Python.
 
@@ -24,7 +24,7 @@ You do not need Python on the machine: [uv](https://docs.astral.sh/uv/) download
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
-uv tool install --python 3.12 harness-for-vtom
+uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
 hfv --help
 ```
 
@@ -39,7 +39,7 @@ No administrator rights are necessary.
 2. Close PowerShell and open a new window.
 3. Install the harness:
    ```powershell
-   uv tool install --python 3.12 harness-for-vtom
+   uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
    ```
 4. If `hfv` is not found, run `uv tool update-shell`, then open a new window.
 5. Check the installation: `hfv --help`.
@@ -49,18 +49,18 @@ Behind a corporate proxy, set `HTTPS_PROXY` before step 3. If the proxy replaces
 ### Update and uninstall
 
 ```bash
-uv tool upgrade harness-for-vtom
+uv tool install --python 3.12 --reinstall --refresh git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
 uv tool uninstall harness-for-vtom
 ```
 
-With pipx and an existing Python 3.11+: `pipx install harness-for-vtom`.
+With pipx and an existing Python 3.11+: `pipx install git+https://github.com/SebastienDelecolle/HarnessForVTOM@main`.
 
-### Development version
+### Fixed version
 
-The `main` branch can contain changes that are not released yet. Git is not necessary:
+The `main` branch gets every change. To install one tagged version, for example `v0.1.0`:
 
 ```bash
-uv tool install --python 3.12 --reinstall --refresh https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
+uv tool install --python 3.12 --reinstall git+https://github.com/SebastienDelecolle/HarnessForVTOM@v0.1.0
 ```
 
 Release notes: [CHANGELOG.md](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/CHANGELOG.md).

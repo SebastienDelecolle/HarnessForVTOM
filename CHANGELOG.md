@@ -27,7 +27,7 @@ First public release.
 - Summary of the conversation on server switch (`agent.on_server_switch: summary`).
 - Session report in Markdown, with real or masked values.
 - English and French interface (`ui.language`).
-- CI on Linux and Windows, Python 3.11 and 3.13, secret scan, release to PyPI with trusted publishing.
+- CI on Linux and Windows, Python 3.11 and 3.13, secret scan, release build on GitHub.
 
 [Unreleased]: https://github.com/SebastienDelecolle/HarnessForVTOM/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/SebastienDelecolle/HarnessForVTOM/releases/tag/v0.1.0

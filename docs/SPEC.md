@@ -510,7 +510,7 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 - Integration tests: a **fake VTOM MCP server** in `tests/fixtures/` that implements the contract with fixed data.
 - Lint: `ruff`. Types: `mypy --strict` on `src/`.
 - Secret scan: `gitleaks` in CI.
-- Release: tag `vX.Y.Z` triggers build and PyPI publication (trusted publishing).
+- Release: tag `vX.Y.Z` triggers tests, build and a GitHub release with the package files. The package is **not** published on PyPI.
 - Versioning: SemVer. The MCP contract has its own version (§5.3).
 
 ### 11.1 Evaluation suite

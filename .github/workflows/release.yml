@@ -1,7 +1,7 @@
 name: Release
 
-# Push a tag vX.Y.Z to build the package and publish it on PyPI.
-# PyPI trusted publishing must be configured once (see CONTRIBUTING.md).
+# Push a tag vX.Y.Z to test and build the package, then create the GitHub release.
+# The package is not published on PyPI.
 
 on:
   push:
@@ -37,21 +37,8 @@ jobs:
           name: dist
           path: dist/
 
-  publish:
-    needs: build
-    runs-on: ubuntu-latest
-    environment: pypi
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
-
   github-release:
-    needs: publish
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
