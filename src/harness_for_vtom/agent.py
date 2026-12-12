@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import json
+import time
 from collections.abc import Awaitable, Callable
 from importlib import resources
 from typing import Any
 
+from . import guards
 from .audit import AuditLog
 from .config import HarnessConfig
-from .llm import LLMClient
+from .errors import HarnessError
+from .guards import Decision
+from .llm import LLMClient, ToolCall, mcp_tool_to_openai
 from .masking import Masker
-from .mcp_manager import MCPManager
+from .mcp_manager import MCPManager, ServerState
 
 # Called with (server_label, server_mode, tool_name, unmasked_arguments). Returns approval.
 ApprovalCallback = Callable[[str, str, str, dict[str, Any]], Awaitable[bool]]
@@ -46,10 +51,176 @@ class Agent:
     def switch_server(self, server_id: str) -> None:
         state = self._mcp.use(server_id)
         self.reset()
-        self._audit.write("server_switch", server_id=state.config.id, server_mode=state.config.mode)
+        self._audit.write(
+            "server_switch", server_id=state.config.id, server_mode=state.config.mode.value
+        )
+
+    def _system_message(self, state: ServerState) -> dict[str, Any]:
+        cfg = state.config
+        lines = [
+            load_system_prompt().rstrip(),
+            "",
+            f"Active server: {self._masker.mask(cfg.label)}",
+            f"Mode: {cfg.mode.value}",
+        ]
+        if state.vtom_version:
+            lines.append(f"VTOM version: {state.vtom_version}")
+        return {"role": "system", "content": "\n".join(lines)}
 
     async def run(self, user_message: str) -> str:
-        """Run one user turn and return the unmasked final answer.
-        TODO: implement steps 1-7 of SPEC §9 using guards.decide,
-        guards.validate_arguments, masker.mask/unmask_obj and audit.write."""
-        raise NotImplementedError
+        """Run one user turn and return the unmasked final answer (SPEC §9).
+
+        On an LLM or harness error the turn is removed from the history, an audit
+        record is written and the error is raised to the caller."""
+        state = self._mcp.active
+        start_len = len(self.history)
+        try:
+            return await self._run_turn(state, user_message)
+        except HarnessError as exc:
+            del self.history[start_len:]
+            self._audit_event("error", state, error=str(exc), error_type=type(exc).__name__)
+            raise
+
+    async def _run_turn(self, state: ServerState, user_message: str) -> str:
+        # Steps 1-2: mask the message and append it to the history.
+        if not self.history:
+            self.history.append(self._system_message(state))
+        self.history.append({"role": "user", "content": self._masker.mask(user_message)})
+
+        tools = [mcp_tool_to_openai(t.name, t.description, t.input_schema) for t in state.tools]
+        max_iterations = self._config.agent.max_tool_iterations
+        iterations = 0
+        while True:
+            # Step 3: call the LLM with the history and the active server tools.
+            started = time.monotonic()
+            response = await self._llm.complete(self.history, tools)
+            self._audit_event(
+                "llm_request",
+                state,
+                messages=len(self.history),
+                tools=len(tools),
+                tool_calls=len(response.tool_calls),
+                duration_ms=_elapsed_ms(started),
+            )
+            self.history.append(response.to_message())
+
+            # Step 4: text only = final answer.
+            if not response.tool_calls:
+                return self._masker.unmask(response.text or "")
+
+            # Step 5: run each tool call and append its result.
+            for call in response.tool_calls:
+                content = await self._run_tool(state, call)
+                self.history.append({"role": "tool", "tool_call_id": call.id, "content": content})
+
+            # Step 6: limit the number of tool rounds.
+            iterations += 1
+            if iterations >= max_iterations:
+                message = (
+                    f"Stopped: the maximum number of tool iterations ({max_iterations}) "
+                    "was reached before a final answer."
+                )
+                self.history.append({"role": "assistant", "content": message})
+                self._audit_event("error", state, error=message, error_type="MaxIterations")
+                return message
+            # Step 7: loop.
+
+    async def _run_tool(self, state: ServerState, call: ToolCall) -> str:
+        """Steps 5a-5g. Return the masked text sent back to the LLM."""
+        cfg = state.config
+        if call.arguments is None:
+            self._audit_tool("tool_denied", state, call, {}, "deny", reason="invalid JSON")
+            return "Error: invalid arguments: the arguments must be a JSON object."
+
+        # a. Unmask arguments.
+        arguments: dict[str, Any] = self._masker.unmask_obj(call.arguments)
+
+        tool = state.tool(call.name)
+        if tool is None:
+            self._audit_tool("tool_denied", state, call, arguments, "deny", reason="unknown tool")
+            return f"Error: tool {call.name} does not exist on server {cfg.label}."
+
+        # b. Validate arguments against the tool schema.
+        error = guards.validate_arguments(arguments, tool.input_schema)
+        if error is not None:
+            self._audit_tool("tool_denied", state, call, arguments, "deny", reason=error)
+            return f"Error: {self._masker.mask(error)}"
+
+        # c. Apply guards. Ask approval if needed.
+        interactive = self._approve is not None
+        decision = guards.decide(call.name, cfg.mode, interactive=interactive)
+        audit_decision = "allow"
+        if decision is Decision.DENY:
+            if guards.decide(call.name, cfg.mode, interactive=True) is Decision.ASK:
+                reason = "approval required but no interactive terminal"
+                message = (
+                    f"Tool {call.name} needs user approval on server {cfg.label}, "
+                    "but no interactive terminal is available. The call was not made."
+                )
+            else:
+                reason = f"{cfg.mode.value} mode"
+                message = (
+                    f"Tool {call.name} is not allowed in {cfg.mode.value} mode "
+                    f"on server {cfg.label}."
+                )
+            self._audit_tool("tool_denied", state, call, arguments, "deny", reason=reason)
+            return message
+        if decision is Decision.ASK:
+            assert self._approve is not None
+            approved = await self._approve(cfg.label, cfg.mode.value, call.name, arguments)
+            audit_decision = "approved" if approved else "rejected"
+            self._audit_tool("approval", state, call, arguments, audit_decision)
+            if not approved:
+                return f"The user rejected the call to tool {call.name}. The call was not made."
+
+        # d. Call the tool on the active server.
+        started = time.monotonic()
+        is_error, text = await self._mcp.call_tool(call.name, arguments)
+        duration_ms = _elapsed_ms(started)
+
+        # e. Truncate the result.
+        limit = self._config.agent.max_tool_result_chars
+        if len(text) > limit:
+            omitted = len(text) - limit
+            text = f"{text[:limit]}\n[truncated: {omitted} characters omitted]"
+        if is_error:
+            text = f"Error: {text}"
+
+        # g. Write the audit record.
+        self._audit_tool(
+            "tool_call",
+            state,
+            call,
+            arguments,
+            audit_decision,
+            result_status="error" if is_error else "ok",
+            duration_ms=duration_ms,
+        )
+        # f. Mask the result (appended to the history by the caller).
+        return self._masker.mask(text)
+
+    def _audit_event(self, event: Any, state: ServerState, **fields: Any) -> None:
+        self._audit.write(
+            event, server_id=state.config.id, server_mode=state.config.mode.value, **fields
+        )
+
+    def _audit_tool(
+        self,
+        event: Any,
+        state: ServerState,
+        call: ToolCall,
+        arguments: dict[str, Any],
+        decision: str,
+        **fields: Any,
+    ) -> None:
+        if self._audit.store_unmasked:
+            logged: Any = arguments
+        else:
+            logged = json.loads(self._masker.mask(json.dumps(arguments, ensure_ascii=False)))
+        self._audit_event(
+            event, state, tool=call.name, arguments=logged, decision=decision, **fields
+        )
+
+
+def _elapsed_ms(started: float) -> int:
+    return int((time.monotonic() - started) * 1000)

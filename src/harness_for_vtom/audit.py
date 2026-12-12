@@ -34,6 +34,10 @@ class AuditLog:
         if config.enabled:
             config.path.parent.mkdir(parents=True, exist_ok=True)
 
+    @property
+    def store_unmasked(self) -> bool:
+        return self._config.store_unmasked
+
     def write(
         self,
         event: Event,

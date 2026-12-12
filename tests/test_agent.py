@@ -1,0 +1,311 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from harness_for_vtom.agent import Agent
+from harness_for_vtom.audit import AuditLog
+from harness_for_vtom.config import HarnessConfig, parse_config
+from harness_for_vtom.errors import LLMTimeoutError
+from harness_for_vtom.llm import LLMResponse, ToolCall
+from harness_for_vtom.masking import Masker
+from harness_for_vtom.mcp_manager import MCPManager, ServerStatus, ToolInfo
+
+FAKE_SERVER = str(Path(__file__).with_name("fake_vtom_server.py"))
+JOB = {"environment": "PROD", "application": "NIGHTLY", "job": "BACKUP_DB"}
+
+
+class ScriptedLLM:
+    """Return prepared responses and record every request."""
+
+    model = "test/scripted"
+
+    def __init__(self, *responses: LLMResponse | Exception) -> None:
+        self._responses = list(responses)
+        self.requests: list[list[dict[str, Any]]] = []
+        self.tools: list[list[dict[str, Any]]] = []
+
+    async def complete(
+        self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+    ) -> LLMResponse:
+        self.requests.append(json.loads(json.dumps(messages)))
+        self.tools.append(tools)
+        item = self._responses.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+class FakeMCP(MCPManager):
+    """In-memory MCP manager: records calls, no process."""
+
+    def __init__(self, config: HarnessConfig, result: str = "ok", is_error: bool = False) -> None:
+        super().__init__(config, retry_interval_s=None)
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self._result = result
+        self._is_error = is_error
+        schema = {
+            "type": "object",
+            "properties": {k: {"type": "string"} for k in JOB},
+            "required": list(JOB),
+        }
+        for state in self.servers.values():
+            state.status = ServerStatus.ONLINE
+            state.tools = [
+                ToolInfo(name, "", schema) for name in ("get_job_log", "list_jobs", "hold_job")
+            ]
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> tuple[bool, str]:
+        self.calls.append((name, arguments))
+        return self._is_error, self._result
+
+
+def _config(tmp_path: Path, mode: str = "read_only", **agent: Any) -> HarnessConfig:
+    return parse_config(
+        {
+            "llm": {"model": "test/scripted"},
+            "mcp_servers": [
+                {
+                    "id": "vtom_prod",
+                    "label": "VTOM Production",
+                    "transport": "stdio",
+                    "command": [sys.executable, FAKE_SERVER],
+                    "mode": mode,
+                }
+            ],
+            "agent": agent,
+            "audit": {"path": str(tmp_path / "audit.jsonl")},
+        }
+    )
+
+
+def _agent(config: HarnessConfig, llm: ScriptedLLM, mcp: MCPManager, approve: Any = None) -> Agent:
+    mcp.use("vtom_prod")
+    audit = AuditLog(config.audit, model=llm.model)
+    return Agent(config, llm, mcp, Masker.from_config(config.masking), audit, approve)  # type: ignore[arg-type]
+
+
+def _audit(tmp_path: Path) -> list[dict[str, Any]]:
+    lines = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def _call(name: str, arguments: dict[str, Any] | None = None, call_id: str = "c1") -> ToolCall:
+    args = JOB if arguments is None else arguments
+    return ToolCall(id=call_id, name=name, arguments=args, raw_arguments=json.dumps(args))
+
+
+def _tool_messages(request: list[dict[str, Any]]) -> list[str]:
+    return [m["content"] for m in request if m["role"] == "tool"]
+
+
+async def test_text_answer(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    llm = ScriptedLLM(LLMResponse(text="Hello"))
+    agent = _agent(config, llm, FakeMCP(config))
+    assert await agent.run("hi") == "Hello"
+    system = llm.requests[0][0]
+    assert system["role"] == "system"
+    assert "VTOM Production" in system["content"]
+    assert "read_only" in system["content"]
+    assert len(llm.tools[0]) == 3
+
+
+async def test_masking_round_trip(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    mcp = FakeMCP(config, result="refused by 10.1.2.3")
+    llm = ScriptedLLM(
+        LLMResponse(text=None, tool_calls=[_call("get_job_log", {**JOB, "job": "<IP_1>"})]),
+        LLMResponse(text="Host <IP_1> refused the connection."),
+    )
+    agent = _agent(config, llm, mcp)
+    answer = await agent.run("Why does 10.1.2.3 fail?")
+
+    # The LLM never sees the real value.
+    assert "10.1.2.3" not in json.dumps(llm.requests)
+    assert _tool_messages(llm.requests[1]) == ["refused by <IP_1>"]
+    # The MCP server and the user see the real value.
+    assert mcp.calls == [("get_job_log", {**JOB, "job": "10.1.2.3"})]
+    assert answer == "Host 10.1.2.3 refused the connection."
+    records = _audit(tmp_path)
+    tool_call = next(r for r in records if r["event"] == "tool_call")
+    assert tool_call["arguments"]["job"] == "10.1.2.3"
+    assert tool_call["decision"] == "allow"
+    assert tool_call["result_status"] == "ok"
+    assert tool_call["server_id"] == "vtom_prod"
+
+
+async def test_read_only_denies_action(tmp_path: Path) -> None:
+    config = _config(tmp_path, mode="read_only")
+    mcp = FakeMCP(config)
+    llm = ScriptedLLM(
+        LLMResponse(text=None, tool_calls=[_call("hold_job")]),
+        LLMResponse(text="Denied."),
+    )
+    agent = _agent(config, llm, mcp)
+    await agent.run("hold it")
+    assert mcp.calls == []
+    assert _tool_messages(llm.requests[1]) == [
+        "Tool hold_job is not allowed in read_only mode on server VTOM Production."
+    ]
+    assert any(r["event"] == "tool_denied" for r in _audit(tmp_path))
+
+
+@pytest.mark.parametrize("approved", [True, False])
+async def test_supervised_asks_approval(tmp_path: Path, approved: bool) -> None:
+    config = _config(tmp_path, mode="supervised")
+    mcp = FakeMCP(config, result="held")
+    asked: list[tuple[str, str, str, dict[str, Any]]] = []
+
+    async def approve(label: str, mode: str, tool: str, args: dict[str, Any]) -> bool:
+        asked.append((label, mode, tool, args))
+        return approved
+
+    llm = ScriptedLLM(
+        LLMResponse(text=None, tool_calls=[_call("hold_job")]), LLMResponse(text="Done.")
+    )
+    agent = _agent(config, llm, mcp, approve)
+    await agent.run("hold it")
+    assert asked == [("VTOM Production", "supervised", "hold_job", JOB)]
+    assert mcp.calls == ([("hold_job", JOB)] if approved else [])
+    approval = next(r for r in _audit(tmp_path) if r["event"] == "approval")
+    assert approval["decision"] == ("approved" if approved else "rejected")
+
+
+async def test_supervised_without_terminal_denies(tmp_path: Path) -> None:
+    config = _config(tmp_path, mode="supervised")
+    mcp = FakeMCP(config)
+    llm = ScriptedLLM(
+        LLMResponse(text=None, tool_calls=[_call("hold_job")]), LLMResponse(text="No.")
+    )
+    agent = _agent(config, llm, mcp, approve=None)
+    await agent.run("hold it")
+    assert mcp.calls == []
+    assert "no interactive terminal" in _tool_messages(llm.requests[1])[0]
+
+
+async def test_read_tools_need_no_approval(tmp_path: Path) -> None:
+    config = _config(tmp_path, mode="supervised")
+    mcp = FakeMCP(config)
+
+    async def approve(*args: Any) -> bool:
+        raise AssertionError("must not ask")
+
+    llm = ScriptedLLM(
+        LLMResponse(text=None, tool_calls=[_call("list_jobs")]), LLMResponse(text="ok")
+    )
+    await _agent(config, llm, mcp, approve).run("list")
+    assert mcp.calls == [("list_jobs", JOB)]
+
+
+async def test_invalid_unknown_and_bad_json(tmp_path: Path) -> None:
+    config = _config(tmp_path, mode="autonomous")
+    mcp = FakeMCP(config)
+    bad_json = ToolCall(id="c3", name="list_jobs", arguments=None, raw_arguments="{oops")
+    llm = ScriptedLLM(
+        LLMResponse(
+            text=None,
+            tool_calls=[
+                _call("list_jobs", {"environment": "PROD"}, "c1"),
+                _call("drop_database", {}, "c2"),
+                bad_json,
+            ],
+        ),
+        LLMResponse(text="ok"),
+    )
+    await _agent(config, llm, mcp).run("go")
+    assert mcp.calls == []
+    errors = _tool_messages(llm.requests[1])
+    assert errors[0].startswith("Error: invalid arguments")
+    assert "does not exist" in errors[1]
+    assert "JSON object" in errors[2]
+    # Each tool result answers the matching call id.
+    ids = [m["tool_call_id"] for m in llm.requests[1] if m["role"] == "tool"]
+    assert ids == ["c1", "c2", "c3"]
+
+
+async def test_result_is_truncated(tmp_path: Path) -> None:
+    config = _config(tmp_path, max_tool_result_chars=100)
+    mcp = FakeMCP(config, result="x" * 250)
+    llm = ScriptedLLM(
+        LLMResponse(text=None, tool_calls=[_call("get_job_log")]), LLMResponse(text="ok")
+    )
+    await _agent(config, llm, mcp).run("log")
+    content = _tool_messages(llm.requests[1])[0]
+    assert content.startswith("x" * 100 + "\n")
+    assert "[truncated: 150 characters omitted]" in content
+
+
+async def test_tool_error_is_reported(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    mcp = FakeMCP(config, result="job not found", is_error=True)
+    llm = ScriptedLLM(
+        LLMResponse(text=None, tool_calls=[_call("get_job_log")]), LLMResponse(text="ok")
+    )
+    await _agent(config, llm, mcp).run("log")
+    assert _tool_messages(llm.requests[1]) == ["Error: job not found"]
+    record = next(r for r in _audit(tmp_path) if r["event"] == "tool_call")
+    assert record["result_status"] == "error"
+
+
+async def test_max_iterations(tmp_path: Path) -> None:
+    config = _config(tmp_path, max_tool_iterations=2)
+    mcp = FakeMCP(config)
+    loop = LLMResponse(text=None, tool_calls=[_call("list_jobs")])
+    llm = ScriptedLLM(loop, loop, loop)
+    answer = await _agent(config, llm, mcp).run("loop")
+    assert "maximum number of tool iterations (2)" in answer
+    assert len(llm.requests) == 2
+    assert len(mcp.calls) == 2
+
+
+async def test_llm_error_rolls_back_turn(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    llm = ScriptedLLM(LLMResponse(text="first"), LLMTimeoutError("timeout"))
+    agent = _agent(config, llm, FakeMCP(config))
+    await agent.run("one")
+    before = list(agent.history)
+    with pytest.raises(LLMTimeoutError):
+        await agent.run("two")
+    assert agent.history == before
+    assert any(r["event"] == "error" for r in _audit(tmp_path))
+
+
+async def test_audit_masked_arguments(tmp_path: Path) -> None:
+    config = parse_config(
+        {
+            **_config(tmp_path).model_dump(mode="json"),
+            "audit": {"path": str(tmp_path / "audit.jsonl"), "store_unmasked": False},
+        }
+    )
+    mcp = FakeMCP(config)
+    llm = ScriptedLLM(
+        LLMResponse(text=None, tool_calls=[_call("get_job_log", {**JOB, "job": "<IP_1>"})]),
+        LLMResponse(text="ok"),
+    )
+    await _agent(config, llm, mcp).run("check 10.1.2.3")
+    record = next(r for r in _audit(tmp_path) if r["event"] == "tool_call")
+    assert record["arguments"]["job"] == "<IP_1>"
+
+
+async def test_end_to_end_with_real_mcp_server(tmp_path: Path) -> None:
+    config = _config(tmp_path)
+    mcp = MCPManager(config, connect_timeout_s=20, retry_interval_s=None)
+    await mcp.connect_all()
+    try:
+        llm = ScriptedLLM(
+            LLMResponse(text=None, tool_calls=[_call("list_jobs", {"environment": "PROD"})]),
+            LLMResponse(text="BACKUP_DB failed on <HOST_1>."),
+        )
+        agent = _agent(config, llm, mcp)
+        answer = await agent.run("What failed?")
+        result = _tool_messages(llm.requests[1])[0]
+        assert "srv-db01.example.com" not in result
+        assert "<HOST_1>" in result and "<IP_1>" in result
+        assert answer == "BACKUP_DB failed on srv-db01.example.com."
+    finally:
+        await mcp.close()
