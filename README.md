@@ -16,7 +16,9 @@ French version: [README.fr.md](README.fr.md).
 
 ## Install
 
-The package is not published on PyPI yet. Install it from GitHub.
+The package is not published on PyPI yet. Install it from the GitHub ZIP archive. Git is not necessary.
+
+> `git+https://` URLs do not work: the repository uses SHA-256 Git objects, which uv cannot fetch.
 
 You do not need Python on the machine: [uv](https://docs.astral.sh/uv/) downloads its own managed Python.
 
@@ -24,7 +26,7 @@ You do not need Python on the machine: [uv](https://docs.astral.sh/uv/) download
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
-uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
+uv tool install --python 3.12 https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
 hfv --help
 ```
 
@@ -39,7 +41,7 @@ No administrator rights are necessary.
 2. Close PowerShell and open a new window.
 3. Install the harness:
    ```powershell
-   uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
+   uv tool install --python 3.12 https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
    ```
 4. If `hfv` is not found, run `uv tool update-shell`, then open a new window.
 5. Check the installation: `hfv --help`.
@@ -49,11 +51,11 @@ Behind a corporate proxy, set `HTTPS_PROXY` before step 3. If the proxy replaces
 ### Update and uninstall
 
 ```bash
-uv tool upgrade harness-for-vtom
+uv tool install --python 3.12 --reinstall --refresh https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
 uv tool uninstall harness-for-vtom
 ```
 
-With pipx and an existing Python 3.11+: `pipx install git+https://github.com/SebastienDelecolle/HarnessForVTOM@main`.
+With pipx and an existing Python 3.11+: `pipx install https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip`.
 
 ## Configure
 

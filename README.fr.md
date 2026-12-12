@@ -14,7 +14,9 @@ Agent IA en ligne de commande pour les exploitants VTOM. Compatible avec tout LL
 
 ## Installation
 
-Le paquet n'est pas encore publié sur PyPI. Installe-le depuis GitHub.
+Le paquet n'est pas encore publié sur PyPI. Installe-le depuis l'archive ZIP de GitHub. Git n'est pas nécessaire.
+
+> Les URL `git+https://` ne fonctionnent pas : le dépôt utilise des objets Git SHA-256, que uv ne sait pas récupérer.
 
 Python n'est pas nécessaire sur le poste : [uv](https://docs.astral.sh/uv/) télécharge son propre Python géré.
 
@@ -22,7 +24,7 @@ Python n'est pas nécessaire sur le poste : [uv](https://docs.astral.sh/uv/) té
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
-uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
+uv tool install --python 3.12 https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
 hfv --help
 ```
 
@@ -37,7 +39,7 @@ Aucun droit administrateur n'est nécessaire.
 2. Ferme PowerShell, puis ouvre une nouvelle fenêtre.
 3. Installe le harnais :
    ```powershell
-   uv tool install --python 3.12 git+https://github.com/SebastienDelecolle/HarnessForVTOM@main
+   uv tool install --python 3.12 https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
    ```
 4. Si `hfv` est introuvable, exécute `uv tool update-shell`, puis ouvre une nouvelle fenêtre.
 5. Vérifie l'installation : `hfv --help`.
@@ -47,7 +49,7 @@ Derrière un proxy d'entreprise, définis `HTTPS_PROXY` avant l'étape 3. Si le 
 ### Mise à jour et désinstallation
 
 ```bash
-uv tool upgrade harness-for-vtom
+uv tool install --python 3.12 --reinstall --refresh https://github.com/SebastienDelecolle/HarnessForVTOM/archive/refs/heads/main.zip
 uv tool uninstall harness-for-vtom
 ```
 
