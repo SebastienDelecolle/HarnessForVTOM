@@ -77,7 +77,7 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 | `dashboard` | Dashboard widgets (§10.5) | `config`, `mcp_manager` |
 | `secret_store` | Secret values in the operating-system keyring (§3.2) | — |
 
-**Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`.
+**Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`. Only `secret_store` imports `keyring`.
 
 ---
 
