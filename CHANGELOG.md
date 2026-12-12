@@ -23,6 +23,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 - Resizable chat in `hfv web`: drag its left edge (or use the arrow keys on it). The browser keeps the width. Double-click: default width. The dashboard grid follows its own width.
 - Dashboard alerts: new job in error, engine or agent down, more errors per status. Bell with unread count, count in the tab title, desktop notifications, new rows marked **new**. Audit event `dashboard_alert`.
 - **Analyse** button on jobs in error and on job alerts, and `hfv diagnose JOB --env ENV --app APP`: the assistant reads the job and its log and answers in 80 words at most with probable cause, evidence, proposed action and confidence. It changes nothing.
+- Trends: each dashboard widget shows a curve of its numbers over the last 24 hours, kept in `trends.json` next to the audit log. No LLM call.
 
 ### Changed
 

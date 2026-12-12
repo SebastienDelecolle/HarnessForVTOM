@@ -78,6 +78,7 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 | `secret_store` | Secret values in the operating-system keyring (§3.2) | — |
 | `alerts` | Dashboard alerts (§10.8) | `config`, `i18n` |
 | `diagnosis` | Prepared question to diagnose a job (§10.9) | `agent`, `i18n` |
+| `trends` | Numbers of the widgets over 24 hours, `trends.json` (§10.10) | — |
 | `widget_builder` | Recommended widgets and query generation (§10.7) | `dashboard`, `llm`, `masking`, `mcp_manager` |
 
 **Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`. Only `secret_store` imports `keyring`.
@@ -588,6 +589,17 @@ The harness compares each widget result with the previous one of the same server
 - The question asks the LLM to read the job, its last log and, if needed, the related objects. It must not change anything. It answers in the interface language in four one-line sections, 80 words at most: probable cause, evidence, proposed action (with "is a rerun safe now"), confidence.
 - The guards (§6) apply to every tool call, as for any question. A proposed action runs only if the operator asks for it afterwards.
 - The chat shows "Analyse job J of application A in E", not the long question. `POST /api/diagnose {env, app, job}` starts the turn.
+
+### 10.10 Trends
+
+Each widget shows a curve of its numbers over the last 24 hours, under the gauge, the legend or the list title.
+
+- After each good result, the harness keeps one point per widget: the value and the total of a `ratio`, the count of each label of `counters`, the row total of a `table`. Two points of a widget are at least 60 s apart. No LLM call.
+- The points are kept in `trends.json`, in the folder of the audit log, so a restart keeps the history. Points older than 24 hours and widgets removed from the server are deleted.
+- The page receives at most 96 points per widget (the last value of each 15-minute period), in the `trend` field of the widget result.
+- `counters`: the curve shows the labels that are not "finished" (the finished count grows all day). The hover text shows all labels.
+- A gap of more than 30 minutes (the harness was stopped) breaks the curve.
+- The caption gives the change since the oldest point. Moving the pointer over the curve shows the time and the values of the nearest point.
 
 ---
 

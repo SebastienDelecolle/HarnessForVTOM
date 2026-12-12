@@ -49,6 +49,15 @@ Check **Alert on a change** on a widget (**Settings > Dashboard**), or add `aler
 - New rows show **new** until the next refresh.
 - The first refresh after the start only reads the current state: it gives no alert.
 
+## Trends
+
+Each widget shows a curve of the last 24 hours.
+
+- The caption gives the change since the oldest point, for example **+3 since 15:03**.
+- Move the pointer over the curve to read the time and the values.
+- `counters` widgets draw the statuses to watch, not the finished jobs.
+- The history is in `trends.json`, in the folder of the audit log. Delete the file to clear it.
+
 ## Detail on click
 
 A click on **Engines ON**, **Agents OK** or **Jobs per status** opens the list of the objects behind the numbers.

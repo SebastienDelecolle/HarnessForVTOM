@@ -166,6 +166,21 @@
   .lvl-warn { color: var(--wait); stroke: var(--wait); } .lvl-run { color: var(--run); stroke: var(--run); }
   .lvl-hold { color: var(--hold); stroke: var(--hold); } .lvl-none { color: var(--muted); stroke: var(--faint); }
 
+  /* Trends: the last 24 hours under each widget */
+  .trend { position: relative; margin-top: 12px; }
+  .trend svg { width: 100%; height: 40px; display: block; overflow: visible; }
+  .trend .base { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+  .trend .line { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+  .trend .area { stroke: none; fill: currentColor; opacity: .1; }
+  .trend .dot { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: currentColor; transform: translate(-50%, -50%); box-shadow: 0 0 0 2px var(--surface); pointer-events: none; }
+  .trend .cross { position: absolute; top: 0; height: 40px; width: 1px; background: var(--line-strong); pointer-events: none; }
+  .trend-cap { display: flex; gap: 8px; justify-content: space-between; margin-top: 6px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .trend-cap span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trend-cap span:last-child { flex: none; color: var(--faint); }
+  .trend-top { margin: -4px 0 12px; }
+  .trend-top .trend { margin-top: 0; }
+  .lvl-acc { color: var(--accent); stroke: var(--accent); }
+
   /* Status distribution */
   .stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--surface-2); gap: 2px; }
   .stack > i { display: block; min-width: 3px; }
@@ -815,6 +830,95 @@ function analyseButton(row) {
   b.addEventListener("keydown", (e) => e.stopPropagation());
   return b;
 }
+// -- trends (last 24 h) ---------------------------------------------------------------
+const DAY_S = 86400, GAP_S = 1800;
+function hhmm(t) {
+  return new Date(t * 1000).toLocaleTimeString(document.documentElement.lang, {hour: "2-digit", minute: "2-digit"});
+}
+function signed(n) { return (n > 0 ? "+" : n < 0 ? "−" : "") + num(Math.abs(n)); }
+// series: [{key, cls, label}]. read(point) gives the hover text of one point.
+function trendChart(points, series, read, area) {
+  if (!points || points.length < 2) return null;
+  const now = Date.now() / 1000, start = now - DAY_S;
+  let max = 0;
+  for (const [, v] of points) for (const k of Object.keys(v)) if (k === "total" || series.some((s) => s.key === k)) max = Math.max(max, v[k] || 0);
+  max = max || 1;
+  const X = (t) => Math.max(0, Math.min(100, (t - start) / DAY_S * 100));
+  const Y = (n) => 38 - (n / max) * 34;
+  const box = el("div", "trend");
+  box.title = L.dash_trend_help;
+  const s = svg("svg", {viewBox: "0 0 100 40", preserveAspectRatio: "none", "aria-hidden": "true"});
+  s.appendChild(svg("line", {x1: 0, x2: 100, y1: 38, y2: 38, class: "base"}));
+  for (const ser of series) {
+    let d = "", seg = [];
+    const segs = [];
+    points.forEach(([t, v], i) => {
+      if (!(ser.key in v)) return;
+      if (i && t - points[i - 1][0] > GAP_S && seg.length) { segs.push(seg); seg = []; }
+      seg.push([X(t), Y(v[ser.key])]);
+    });
+    if (seg.length) segs.push(seg);
+    for (const pts of segs) {
+      d += "M" + pts.map(([x, y]) => `${x.toFixed(2)},${y.toFixed(2)}`).join("L");
+      if (area && series.length === 1 && pts.length > 1) {
+        s.appendChild(svg("path", {class: "area " + ser.cls,
+          d: `M${pts[0][0]},38L` + pts.map(([x, y]) => `${x},${y}`).join("L") + `L${pts[pts.length - 1][0]},38Z`}));
+      }
+    }
+    s.appendChild(svg("path", {d, class: "line " + ser.cls}));
+  }
+  box.appendChild(s);
+  const dots = series.map((ser) => { const d = el("i", "dot " + ser.cls); box.appendChild(d); return d; });
+  const cross = el("i", "cross"); cross.hidden = true; box.appendChild(cross);
+  const cap = el("div", "trend-cap"), text = el("span"), span = el("span", "", "24 h");
+  cap.append(text, span);
+  const first = points[0], last = points[points.length - 1];
+  const changes = series.map((ser) => [ser, (last[1][ser.key] || 0) - (first[1][ser.key] || 0)]).filter(([, d]) => d);
+  const summary = changes.length
+    ? fmt(L.dash_trend_since, {delta: changes.map(([ser, d]) => (series.length > 1 ? ser.label + " " : "") + signed(d)).join(", "), time: hhmm(first[0])})
+    : fmt(L.dash_trend_flat, {time: hhmm(first[0])});
+  function show(i) {
+    const [t, v] = points[i];
+    series.forEach((ser, k) => {
+      const d = dots[k];
+      d.hidden = !(ser.key in v);
+      d.style.left = X(t) + "%"; d.style.top = (Y(v[ser.key] || 0) / 40 * 100) + "%";
+    });
+    return [t, v];
+  }
+  function rest() { show(points.length - 1); cross.hidden = true; text.textContent = summary; }
+  box.addEventListener("pointermove", (e) => {
+    const r = box.getBoundingClientRect();
+    const t = start + (e.clientX - r.left) / r.width * DAY_S;
+    let best = 0;
+    points.forEach(([pt], i) => { if (Math.abs(pt - t) < Math.abs(points[best][0] - t)) best = i; });
+    const [pt, v] = show(best);
+    cross.hidden = false; cross.style.left = X(pt) + "%";
+    text.textContent = hhmm(pt) + " — " + read(v);
+  });
+  box.addEventListener("pointerleave", rest);
+  rest();
+  const wrap = el("div");
+  wrap.append(box, cap);
+  return wrap;
+}
+function widgetTrend(w) {
+  const pts = w.trend;
+  if (w.kind === "ratio") {
+    return trendChart(pts, [{key: "value", cls: "lvl-acc", label: ""}], (v) => `${num(v.value)} / ${num(v.total)}`, true);
+  }
+  if (w.kind === "counters") {
+    const all = w.data.map(([label]) => ({key: label, cls: level(label), label}));
+    // Finished jobs grow all day and flatten the other lines: draw the statuses to watch.
+    const watch = all.filter((x) => x.cls !== "lvl-ok");
+    const series = watch.length ? watch : all;
+    return trendChart(pts, series, (v) => all.filter((x) => x.key in v).map((x) => `${x.label} ${num(v[x.key])}`).join(", "), false);
+  }
+  const tone = /err|échec|echec|fail/i.test(w.id + " " + w.title) ? "lvl-bad"
+    : /cours|running|run/i.test(w.id + " " + w.title) ? "lvl-run" : "lvl-acc";
+  return trendChart(pts, [{key: "rows", cls: tone, label: ""}], (v) => num(v.rows), true);
+}
+
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/></svg>';
 function widgetPanel(w) {
   const cls = w.kind === "table" ? "half" : w.kind === "counters" ? "span2" : "";
@@ -826,6 +930,8 @@ function widgetPanel(w) {
   }
   if (w.kind === "ratio") {
     c.appendChild(gauge(w.data.value, w.data.total));
+    const tr = widgetTrend(w);
+    if (tr) c.appendChild(tr);
     c.classList.add("clickable");
     clickable(c, () => openDetail(w, null));
   } else if (w.kind === "counters") {
@@ -847,6 +953,8 @@ function widgetPanel(w) {
       legend.appendChild(item);
     }
     c.append(bar, legend);
+    const tr = widgetTrend(w);
+    if (tr) c.appendChild(tr);
   } else {
     const {columns, rows, total} = w.data;
     const jobs = isJobList(columns);
@@ -855,6 +963,8 @@ function widgetPanel(w) {
     if (jobs) h.appendChild(el("span", "head-badge " + (total ? tone : "none"), num(total)));
     else h.appendChild(el("span", "count num",
       rows.length < total ? fmt(L.dash_rows, {shown: rows.length, total}) : num(total)));
+    const tr = widgetTrend(w);
+    if (tr) { tr.classList.add("trend-top"); c.appendChild(tr); }
     if (!rows.length) {
       const ok = el("div", "all-clear");
       ok.innerHTML = CHECK;  // static icon

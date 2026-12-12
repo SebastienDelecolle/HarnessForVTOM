@@ -25,7 +25,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import alerts, dashboard, diagnosis, secret_store, widget_builder
+from . import alerts, dashboard, diagnosis, secret_store, trends, widget_builder
 from .agent import Session
 from .audit import AuditLog
 from .config import (
@@ -45,6 +45,7 @@ from .llm import LLMClient
 from .masking import Masker
 from .mcp_manager import MCPManager, ServerStatus
 from .report import default_filename
+from .trends import TrendStore
 
 KEEPALIVE_S = 15.0
 TEMPLATE = HarnessConfig.model_validate(
@@ -99,6 +100,8 @@ class WebState:
     """Last alerts, newest last (SPEC §10.8)."""
     _baseline: dict[str, dict[str, Any]] = field(default_factory=dict)
     """Last good result of each widget of the dashboard server, to detect changes."""
+    trends: TrendStore = field(default_factory=TrendStore)
+    """Numbers of the widgets over the last 24 hours (SPEC §10.10)."""
 
     @property
     def live(self) -> Session:
@@ -231,7 +234,9 @@ class WebState:
                     return  # the server changed during the refresh
                 # Show each widget as soon as its result arrives.
                 results.append(result)
-                current[result.id] = self._check_alerts(server_id, widget, result.to_dict())
+                current[result.id] = self._add_trend(
+                    server_id, widget, self._check_alerts(server_id, widget, result.to_dict())
+                )
                 self.widgets = sorted(
                     (w for w in current.values() if w["id"] in order),
                     key=lambda w: order[w["id"]],
@@ -243,6 +248,8 @@ class WebState:
                 if results:
                     self._audit_widget_errors(server_id, results)
                     self.dashboard_updated = max(r.updated for r in results)
+                self.trends.forget(server_id, set(order))
+                self.trends.save()
                 self.publish(self.dashboard_event(), keep=False)
 
     def _check_alerts(
@@ -268,6 +275,16 @@ class WebState:
                 text=alert.text,
             )
             self.publish({"type": "alert", **event}, keep=False)
+        return result
+
+    def _add_trend(
+        self, server_id: str, widget: WidgetConfig, result: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Keep the numbers of a good result and attach the history to the result."""
+        point = trends.values(widget.kind, result.get("data")) if result.get("ok") else None
+        if point is not None:
+            self.trends.add(server_id, widget.id, point)
+        result["trend"] = self.trends.view(server_id, widget.id)
         return result
 
     def _audit_widget_errors(self, server_id: str, results: list[dashboard.WidgetResult]) -> None:
@@ -409,6 +426,10 @@ class WebState:
             self.session, self.setup_error = None, str(exc)
             return
         self.session, self.setup_error = session, None
+        trend_path = config.audit.path.parent / "trends.json"
+        if self.trends.path != trend_path:
+            self.trends.save()
+            self.trends = TrendStore(trend_path)
         session.agent.on_tool = self.on_tool
         session.agent.on_notice = self.on_notice
         online = [
