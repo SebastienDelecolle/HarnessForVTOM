@@ -95,6 +95,7 @@ class LLMClient:
         contain the API key."""
         import litellm
 
+        litellm.suppress_debug_info = True
         kwargs: dict[str, Any] = {
             "model": self._config.model,
             "messages": messages,

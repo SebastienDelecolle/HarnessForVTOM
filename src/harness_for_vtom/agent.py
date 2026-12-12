@@ -5,12 +5,13 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from importlib import resources
 from typing import Any
 
 from . import guards
 from .audit import AuditLog
-from .config import HarnessConfig
+from .config import HarnessConfig, check_env_vars
 from .errors import HarnessError
 from .guards import Decision
 from .llm import LLMClient, ToolCall, mcp_tool_to_openai
@@ -19,6 +20,10 @@ from .mcp_manager import MCPManager, ServerState
 
 # Called with (server_label, server_mode, tool_name, unmasked_arguments). Returns approval.
 ApprovalCallback = Callable[[str, str, str, dict[str, Any]], Awaitable[bool]]
+
+# Called with (tool_name, outcome, detail) after each tool call, for display only.
+# outcome: "ok", "error", "denied" or "rejected".
+ToolCallback = Callable[[str, str, str], None]
 
 
 def load_system_prompt() -> str:
@@ -42,6 +47,7 @@ class Agent:
         self._audit = audit
         self._approve = approve  # None = non-interactive: ASK becomes DENY
         self.history: list[dict[str, Any]] = []
+        self.on_tool: ToolCallback | None = None
 
     def reset(self) -> None:
         """Clear history and masking map (server switch, /clear)."""
@@ -79,6 +85,10 @@ class Agent:
         except HarnessError as exc:
             del self.history[start_len:]
             self._audit_event("error", state, error=str(exc), error_type=type(exc).__name__)
+            raise
+        except BaseException:
+            # Interrupted (Ctrl+C) or unexpected error: keep the history consistent.
+            del self.history[start_len:]
             raise
 
     async def _run_turn(self, state: ServerState, user_message: str) -> str:
@@ -125,11 +135,16 @@ class Agent:
                 return message
             # Step 7: loop.
 
+    def _notify(self, tool: str, outcome: str, detail: str = "") -> None:
+        if self.on_tool is not None:
+            self.on_tool(tool, outcome, detail)
+
     async def _run_tool(self, state: ServerState, call: ToolCall) -> str:
         """Steps 5a-5g. Return the masked text sent back to the LLM."""
         cfg = state.config
         if call.arguments is None:
             self._audit_tool("tool_denied", state, call, {}, "deny", reason="invalid JSON")
+            self._notify(call.name, "error", "invalid JSON arguments")
             return "Error: invalid arguments: the arguments must be a JSON object."
 
         # a. Unmask arguments.
@@ -138,12 +153,14 @@ class Agent:
         tool = state.tool(call.name)
         if tool is None:
             self._audit_tool("tool_denied", state, call, arguments, "deny", reason="unknown tool")
+            self._notify(call.name, "error", "unknown tool")
             return f"Error: tool {call.name} does not exist on server {cfg.label}."
 
         # b. Validate arguments against the tool schema.
         error = guards.validate_arguments(arguments, tool.input_schema)
         if error is not None:
             self._audit_tool("tool_denied", state, call, arguments, "deny", reason=error)
+            self._notify(call.name, "error", error)
             return f"Error: {self._masker.mask(error)}"
 
         # c. Apply guards. Ask approval if needed.
@@ -164,6 +181,7 @@ class Agent:
                     f"on server {cfg.label}."
                 )
             self._audit_tool("tool_denied", state, call, arguments, "deny", reason=reason)
+            self._notify(call.name, "denied", reason)
             return message
         if decision is Decision.ASK:
             assert self._approve is not None
@@ -171,6 +189,7 @@ class Agent:
             audit_decision = "approved" if approved else "rejected"
             self._audit_tool("approval", state, call, arguments, audit_decision)
             if not approved:
+                self._notify(call.name, "rejected", "rejected by the user")
                 return f"The user rejected the call to tool {call.name}. The call was not made."
 
         # d. Call the tool on the active server.
@@ -196,6 +215,7 @@ class Agent:
             result_status="error" if is_error else "ok",
             duration_ms=duration_ms,
         )
+        self._notify(call.name, "error" if is_error else "ok", f"{duration_ms} ms")
         # f. Mask the result (appended to the history by the caller).
         return self._masker.mask(text)
 
@@ -220,6 +240,40 @@ class Agent:
         self._audit_event(
             event, state, tool=call.name, arguments=logged, decision=decision, **fields
         )
+
+
+@dataclass
+class Session:
+    """All components of one harness session."""
+
+    config: HarnessConfig
+    llm: LLMClient
+    mcp: MCPManager
+    audit: AuditLog
+    agent: Agent
+    forced_model: bool
+    """True if the model does not declare function calling and --force was used."""
+
+    @classmethod
+    async def open(
+        cls, config: HarnessConfig, *, approve: ApprovalCallback | None, force: bool = False
+    ) -> Session:
+        """Check the environment and the model, then connect to all servers.
+
+        Raise ConfigError or LLMIncompatibleError before any connection."""
+        check_env_vars(config)
+        llm = LLMClient(config.llm)
+        forced = llm.check_function_calling(force=force)
+        mcp = MCPManager(config)
+        audit = AuditLog(config.audit, model=llm.model)
+        agent = Agent(config, llm, mcp, Masker.from_config(config.masking), audit, approve)
+        audit.write("session_start", forced_model=forced)
+        await mcp.connect_all()
+        return cls(config, llm, mcp, audit, agent, forced)
+
+    async def close(self) -> None:
+        self.audit.write("session_end")
+        await self.mcp.close()
 
 
 def _elapsed_ms(started: float) -> int:

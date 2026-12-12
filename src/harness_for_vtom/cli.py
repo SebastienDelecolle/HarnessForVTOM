@@ -2,17 +2,28 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
+import sys
+from collections.abc import Awaitable, Callable, Coroutine
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any, NoReturn
 
 import typer
 from rich.console import Console
+from rich.markdown import Markdown
+from rich.markup import escape
+from rich.status import Status
 from rich.table import Table
 
 from . import __version__
+from .agent import Agent, Session
 from .config import HarnessConfig, check_env_vars, load_config
-from .errors import ExitCode, HarnessError
+from .errors import ExitCode, HarnessError, NoServerError
+from .guards import is_production
 from .llm import LLMClient
+from .mcp_manager import MCPManager, ServerStatus
 
 app = typer.Typer(
     name="hfv",
@@ -26,6 +37,17 @@ err = Console(stderr=True)
 ConfigOpt = Annotated[Path | None, typer.Option("--config", "-c", help="Configuration file.")]
 ServerOpt = Annotated[str | None, typer.Option("--server", "-s", help="Active server id.")]
 ForceOpt = Annotated[bool, typer.Option("--force", help="Accept models of unknown capability.")]
+NoColorOpt = Annotated[bool, typer.Option("--no-color", help="Disable colours.")]
+VerboseOpt = Annotated[bool, typer.Option("--verbose", "-v", help="Show tool calls and logs.")]
+
+HELP_TEXT = """\
+Commands:
+  /use <id>   Change the active server (clears the conversation)
+  /servers    Show servers
+  /clear      Clear the conversation and the masking map
+  /help       Show this help
+  /exit       End the session
+Ctrl+C stops the current answer. Ctrl+D (Ctrl+Z then Enter on Windows) ends the session."""
 
 
 def _version(value: bool) -> None:
@@ -43,18 +65,192 @@ def main(
     """Harness for VTOM."""
 
 
-def _load(config_path: Path | None) -> HarnessConfig:
+# -- helpers ------------------------------------------------------------------
+
+
+def _setup(
+    config_path: Path | None, *, no_color: bool = False, verbose: bool = False
+) -> HarnessConfig:
+    """Load the configuration and configure output. Exit with code 2 on error."""
+    logging.basicConfig(
+        level=logging.INFO if verbose else logging.CRITICAL,
+        format="%(levelname)s %(name)s: %(message)s",
+        stream=sys.stderr,
+    )
     try:
-        return load_config(config_path)
+        cfg = load_config(config_path)
     except HarnessError as exc:
-        err.print(f"[bold red]Error:[/] {exc}")
-        raise typer.Exit(int(exc.exit_code)) from exc
+        _fail(exc)
+    if no_color or not cfg.ui.color:
+        console.no_color = True
+        err.no_color = True
+    return cfg
+
+
+def _fail(exc: HarnessError) -> NoReturn:
+    err.print(f"[bold red]Error:[/] {escape(str(exc))}")
+    raise typer.Exit(int(exc.exit_code))
+
+
+def _run(coro: Coroutine[Any, Any, int]) -> NoReturn:
+    """Run a coroutine and exit with its return code."""
+    try:
+        code = asyncio.run(coro)
+    except HarnessError as exc:
+        _fail(exc)
+    except KeyboardInterrupt:
+        code = 130
+    raise typer.Exit(code)
+
+
+def _is_tty() -> bool:
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def _server_label(label: str, mode: str, server_id: str) -> str:
+    colour = "red" if is_production(server_id, label) else "cyan"
+    return f"[bold {colour}]{escape(label)}[/] ({escape(mode)})"
+
+
+def _servers_table(mcp: MCPManager, active: str | None = None) -> Table:
+    table = Table(title="VTOM MCP servers")
+    for col in ("", "id", "label", "mode", "status", "contract", "VTOM", "tools", "reason"):
+        table.add_column(col)
+    colours = {
+        ServerStatus.ONLINE: "green",
+        ServerStatus.OFFLINE: "yellow",
+        ServerStatus.REJECTED: "red",
+        ServerStatus.CONNECTING: "dim",
+    }
+    for sid, state in mcp.servers.items():
+        cfg = state.config
+        table.add_row(
+            "*" if sid == active else "",
+            sid,
+            escape(cfg.label),
+            cfg.mode.value,
+            f"[{colours[state.status]}]{state.status.value}[/]",
+            state.contract_version or "",
+            state.vtom_version or "",
+            str(len(state.tools)) if state.tools else "",
+            escape(state.reason or ""),
+        )
+    return table
+
+
+def _show_model_warning(session: Session) -> None:
+    if session.forced_model:
+        err.print(
+            f"[yellow]WARNING[/] {escape(session.llm.model)} does not declare function "
+            "calling support. Results may be wrong."
+        )
+
+
+def _online(mcp: MCPManager) -> list[str]:
+    return [sid for sid, s in mcp.servers.items() if s.status is ServerStatus.ONLINE]
+
+
+async def _activate(session: Session, server_id: str) -> None:
+    """Make a server active. Try to reconnect it once if it is offline."""
+    mcp = session.mcp
+    state = mcp.servers.get(server_id)
+    if state is None:
+        raise NoServerError(f"unknown or disabled server: {server_id}")
+    if state.status is ServerStatus.OFFLINE:
+        await mcp.connect(server_id)
+    session.agent.switch_server(server_id)
+
+
+def _print_active(session: Session) -> None:
+    cfg = session.mcp.active.config
+    console.print(f"Active server: {_server_label(cfg.label, cfg.mode.value, cfg.id)}")
+
+
+# -- terminal input -----------------------------------------------------------
+
+
+class TerminalInput:
+    """Line input. prompt_toolkit on a terminal, plain stdin otherwise."""
+
+    def __init__(self) -> None:
+        self._session: Any = None
+        if _is_tty():
+            from prompt_toolkit import PromptSession
+
+            self._session = PromptSession()
+
+    @property
+    def interactive(self) -> bool:
+        return self._session is not None
+
+    async def read(self, prompt: str) -> str:
+        """Return one line. Raise EOFError at end of input, KeyboardInterrupt on Ctrl+C."""
+        if self._session is not None:
+            return str(await self._session.prompt_async(prompt))
+        line: str = await asyncio.to_thread(sys.stdin.readline)
+        if not line:
+            raise EOFError
+        return line.rstrip("\r\n")
+
+
+def _make_approval(
+    reader: Callable[[str], Awaitable[str]], status: list[Status]
+) -> Callable[[str, str, str, dict[str, Any]], Awaitable[bool]]:
+    """Build the approval prompt (SPEC §6.2)."""
+
+    async def approve(label: str, mode: str, tool: str, arguments: dict[str, Any]) -> bool:
+        for s in status:
+            s.stop()
+        try:
+            colour = "red" if is_production("", label) else "yellow"
+            err.print()
+            err.print(f"[bold {colour}]Approval required[/] on {_server_label(label, mode, '')}")
+            err.print(f"  Tool: [bold]{escape(tool)}[/]")
+            err.print("  Arguments:")
+            for line in json.dumps(arguments, indent=2, ensure_ascii=False).splitlines():
+                err.print(f"    {escape(line)}")
+            while True:
+                try:
+                    answer = (await reader("[y] approve once / [n] deny: ")).strip().lower()
+                except (KeyboardInterrupt, EOFError):
+                    answer = "n"
+                if answer in {"y", "yes", "o", "oui"}:
+                    return True
+                if answer in {"n", "no", "non", ""}:
+                    return False
+        finally:
+            for s in status:
+                s.start()
+
+    return approve
+
+
+def _print_tool(name: str, outcome: str, detail: str) -> None:
+    colours = {"ok": "green", "error": "red", "denied": "red", "rejected": "yellow"}
+    err.print(
+        f"[dim]  tool[/] {escape(name)} [{colours.get(outcome, 'white')}]{outcome}[/]"
+        f" [dim]{escape(detail)}[/]"
+    )
+
+
+async def _answer(agent: Agent, question: str, *, spinner: bool, status: list[Status]) -> str:
+    if not spinner:
+        return await agent.run(question)
+    with err.status("Thinking...") as s:
+        status.append(s)
+        try:
+            return await agent.run(question)
+        finally:
+            status.remove(s)
+
+
+# -- commands -----------------------------------------------------------------
 
 
 @app.command()
-def check(config: ConfigOpt = None, force: ForceOpt = False) -> None:
-    """Validate configuration, environment variables and LLM capability."""
-    cfg = _load(config)
+def check(config: ConfigOpt = None, force: ForceOpt = False, no_color: NoColorOpt = False) -> None:
+    """Validate configuration, environment variables, LLM capability and server contracts."""
+    cfg = _setup(config, no_color=no_color)
     try:
         check_env_vars(cfg)
         console.print("[green]OK[/] configuration and environment variables")
@@ -64,29 +260,144 @@ def check(config: ConfigOpt = None, force: ForceOpt = False) -> None:
         else:
             console.print(f"[green]OK[/] {cfg.llm.model}: function calling supported")
     except HarnessError as exc:
-        err.print(f"[bold red]Error:[/] {exc}")
-        raise typer.Exit(int(exc.exit_code)) from exc
-    # TODO: connect to servers and show contract check results.
+        _fail(exc)
+
+    async def contracts() -> int:
+        mcp = MCPManager(cfg, retry_interval_s=None)
+        try:
+            await mcp.connect_all()
+            console.print(_servers_table(mcp))
+            return int(ExitCode.OK) if _online(mcp) else int(ExitCode.NO_SERVER)
+        finally:
+            await mcp.close()
+
+    _run(contracts())
 
 
 @app.command()
-def servers(config: ConfigOpt = None) -> None:
-    """Show configured servers. TODO: add live status and contract version."""
-    cfg = _load(config)
-    table = Table(title="VTOM MCP servers")
-    for col in ("id", "label", "transport", "mode", "enabled"):
-        table.add_column(col)
-    for s in cfg.mcp_servers:
-        table.add_row(s.id, s.label, s.transport, s.mode.value, "yes" if s.enabled else "no")
-    console.print(table)
+def servers(config: ConfigOpt = None, no_color: NoColorOpt = False) -> None:
+    """Connect to the servers and show status, contract version and tool count."""
+    cfg = _setup(config, no_color=no_color)
+    try:
+        check_env_vars(cfg)
+    except HarnessError as exc:
+        _fail(exc)
+
+    async def show() -> int:
+        mcp = MCPManager(cfg, retry_interval_s=None)
+        try:
+            await mcp.connect_all()
+            console.print(_servers_table(mcp))
+        finally:
+            await mcp.close()
+        return int(ExitCode.OK)
+
+    _run(show())
 
 
 @app.command()
-def chat(config: ConfigOpt = None, server: ServerOpt = None, force: ForceOpt = False) -> None:
-    """Start an interactive session. TODO: implement with prompt_toolkit."""
-    _load(config)
-    err.print("[yellow]Not implemented yet.[/]")
-    raise typer.Exit(int(ExitCode.UNEXPECTED))
+def chat(
+    config: ConfigOpt = None,
+    server: ServerOpt = None,
+    force: ForceOpt = False,
+    no_color: NoColorOpt = False,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Start an interactive session."""
+    cfg = _setup(config, no_color=no_color, verbose=verbose)
+    _run(_chat(cfg, server, force))
+
+
+async def _chat(cfg: HarnessConfig, server: str | None, force: bool) -> int:
+    terminal = TerminalInput()
+    status: list[Status] = []
+    approve = _make_approval(terminal.read, status) if terminal.interactive else None
+    with err.status("Connecting to VTOM MCP servers..."):
+        session = await Session.open(cfg, approve=approve, force=force)
+    try:
+        _show_model_warning(session)
+        console.print(_servers_table(session.mcp))
+        if not _online(session.mcp):
+            err.print("[bold red]Error:[/] no VTOM server is available.")
+            return int(ExitCode.NO_SERVER)
+        session.agent.on_tool = _print_tool
+
+        # Server selection (SPEC §5.2): --server, then default_server, then ask.
+        wanted = server or cfg.default_server
+        while True:
+            if wanted is None:
+                choices = ", ".join(_online(session.mcp))
+                try:
+                    wanted = (await terminal.read(f"Server ({choices}): ")).strip()
+                except (EOFError, KeyboardInterrupt):
+                    return int(ExitCode.CONFIG)
+            try:
+                await _activate(session, wanted)
+                break
+            except NoServerError as exc:
+                err.print(f"[red]{escape(str(exc))}[/]")
+                wanted = None
+        _print_active(session)
+        console.print("[dim]Type /help for commands.[/]")
+
+        while True:
+            try:
+                line = (await terminal.read("> ")).strip()
+            except KeyboardInterrupt:
+                continue
+            except EOFError:
+                break
+            if not line:
+                continue
+            if line.startswith("/"):
+                if not await _slash(session, line):
+                    break
+                continue
+            try:
+                answer = await _answer(
+                    session.agent, line, spinner=terminal.interactive, status=status
+                )
+            except asyncio.CancelledError:
+                task = asyncio.current_task()
+                if task is not None:
+                    task.uncancel()
+                err.print("[yellow]Interrupted.[/]")
+                continue
+            except HarnessError as exc:
+                err.print(f"[bold red]Error:[/] {escape(str(exc))}")
+                continue
+            console.print(Markdown(answer))
+    finally:
+        await session.close()
+    return int(ExitCode.OK)
+
+
+async def _slash(session: Session, line: str) -> bool:
+    """Run a slash command (SPEC §10.2). Return False to end the session."""
+    command, _, arg = line.partition(" ")
+    arg = arg.strip()
+    if command in {"/exit", "/quit"}:
+        return False
+    if command == "/help":
+        console.print(HELP_TEXT, markup=False)
+    elif command == "/servers":
+        active = session.mcp.active.config.id
+        console.print(_servers_table(session.mcp, active))
+    elif command == "/clear":
+        session.agent.reset()
+        console.print("Conversation cleared.")
+    elif command == "/use":
+        if not arg:
+            err.print("Usage: /use <id>")
+        else:
+            try:
+                await _activate(session, arg)
+                _print_active(session)
+            except NoServerError as exc:
+                err.print(f"[red]{escape(str(exc))}[/]")
+    else:
+        err.print(f"Unknown command: {escape(command)}. Type /help.")
+    return True
 
 
 @app.command()
@@ -95,8 +406,44 @@ def ask(
     config: ConfigOpt = None,
     server: ServerOpt = None,
     force: ForceOpt = False,
+    no_color: NoColorOpt = False,
+    verbose: VerboseOpt = False,
 ) -> None:
-    """Ask one question and exit. TODO: implement."""
-    _load(config)
-    err.print("[yellow]Not implemented yet.[/]")
-    raise typer.Exit(int(ExitCode.UNEXPECTED))
+    """Ask one question, print the answer and exit.
+
+    Without an interactive terminal, every action that needs approval is denied."""
+    cfg = _setup(config, no_color=no_color, verbose=verbose)
+    _run(_ask(cfg, question, server, force, verbose))
+
+
+async def _ask(
+    cfg: HarnessConfig, question: str, server: str | None, force: bool, verbose: bool
+) -> int:
+    wanted = server or cfg.default_server
+    if wanted is None:
+        err.print("[bold red]Error:[/] no server selected. Use --server or set default_server.")
+        return int(ExitCode.CONFIG)
+    interactive = _is_tty()
+    status: list[Status] = []
+    approve = None
+    if interactive:
+        terminal = TerminalInput()
+        approve = _make_approval(terminal.read, status)
+    session = await Session.open(cfg, approve=approve, force=force)
+    try:
+        _show_model_warning(session)
+        try:
+            await _activate(session, wanted)
+        except NoServerError as exc:
+            err.print(f"[bold red]Error:[/] {escape(str(exc))}")
+            return int(ExitCode.NO_SERVER)
+        if verbose or interactive:
+            session.agent.on_tool = _print_tool
+        answer = await _answer(session.agent, question, spinner=interactive, status=status)
+    finally:
+        await session.close()
+    if sys.stdout.isatty():
+        console.print(Markdown(answer))
+    else:
+        sys.stdout.write(answer + "\n")
+    return int(ExitCode.OK)

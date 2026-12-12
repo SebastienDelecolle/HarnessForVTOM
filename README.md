@@ -87,7 +87,13 @@ hfv ask "Why did job BACKUP_DB fail last night?" --server vtom_prod
 hfv servers
 ```
 
-In a chat session: `/use <id>`, `/servers`, `/clear`, `/help`, `/exit`.
+In a chat session: `/use <id>`, `/servers`, `/clear`, `/help`, `/exit`. Ctrl+C stops the current answer.
+
+On a `supervised` server, every action tool (for example `hold_job`) shows an approval prompt: `[y] approve once / [n] deny`.
+
+`hfv ask` can run in scripts. Without an interactive terminal, every action that needs approval is denied. Exit codes: `0` success, `1` unexpected error, `2` configuration error or no server selected, `3` LLM not compatible, `4` no VTOM server available.
+
+Options: `--config PATH`, `--server ID`, `--force` (accept a model that does not declare function calling), `--no-color`, `--verbose`.
 
 ## VTOM MCP server contract
 

@@ -77,6 +77,14 @@ hfv chat --server vtom_test
 hfv ask "Pourquoi le job BACKUP_DB est-il en erreur ?" --server vtom_prod
 ```
 
+En session `chat` : `/use <id>`, `/servers`, `/clear`, `/help`, `/exit`. Ctrl+C arrête la réponse en cours.
+
+Sur un serveur `supervised`, chaque outil d'action (par exemple `hold_job`) demande une validation : `[y] approve once / [n] deny`.
+
+`hfv ask` peut servir dans un script. Sans terminal interactif, chaque action à valider est refusée. Codes de sortie : `0` succès, `1` erreur inattendue, `2` erreur de configuration ou aucun serveur choisi, `3` LLM incompatible, `4` aucun serveur VTOM disponible.
+
+Options : `--config CHEMIN`, `--server ID`, `--force` (accepte un modèle qui ne déclare pas l'appel d'outils), `--no-color`, `--verbose`.
+
 ## Sécurité
 
 - Configure les serveurs de production en `mode: read_only`.

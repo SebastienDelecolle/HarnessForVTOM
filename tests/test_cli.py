@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from typer.testing import CliRunner
+
+from harness_for_vtom import cli
+from harness_for_vtom.llm import LLMClient, LLMResponse, ToolCall
+
+FAKE_SERVER = str(Path(__file__).with_name("fake_vtom_server.py"))
+runner = CliRunner()
+
+
+class Script:
+    """Replace LLMClient.complete with prepared responses."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *responses: LLMResponse) -> None:
+        self.responses = list(responses)
+        self.requests: list[list[dict[str, Any]]] = []
+
+        async def complete(
+            _self: LLMClient, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+        ) -> LLMResponse:
+            self.requests.append(json.loads(json.dumps(messages)))
+            return self.responses.pop(0)
+
+        monkeypatch.setattr(LLMClient, "complete", complete)
+        monkeypatch.setattr(LLMClient, "check_function_calling", lambda _self, force=False: False)
+
+
+def _write_config(tmp_path: Path, mode: str = "read_only", **extra: Any) -> Path:
+    data: dict[str, Any] = {
+        "llm": {"model": "test/scripted"},
+        "mcp_servers": [
+            {
+                "id": "vtom_test",
+                "label": "VTOM Test",
+                "transport": "stdio",
+                "command": [sys.executable, FAKE_SERVER],
+                "mode": mode,
+            },
+            {
+                "id": "vtom_down",
+                "label": "VTOM Down",
+                "transport": "stdio",
+                "command": ["/nonexistent/vtom-mcp"],
+            },
+        ],
+        "audit": {"path": str(tmp_path / "audit.jsonl")},
+        **extra,
+    }
+    path = tmp_path / "hfv.yaml"
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    return path
+
+
+def _call(name: str, arguments: dict[str, Any]) -> ToolCall:
+    return ToolCall(id="c1", name=name, arguments=arguments, raw_arguments=json.dumps(arguments))
+
+
+def _events(tmp_path: Path) -> list[str]:
+    lines = (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+    return [json.loads(line)["event"] for line in lines]
+
+
+def test_ask(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Script(
+        monkeypatch,
+        LLMResponse(text=None, tool_calls=[_call("list_jobs", {"environment": "PROD"})]),
+        LLMResponse(text="BACKUP_DB is in error on <HOST_1>."),
+    )
+    cfg = _write_config(tmp_path)
+    result = runner.invoke(cli.app, ["ask", "What failed?", "-c", str(cfg), "-s", "vtom_test"])
+    assert result.exit_code == 0, result.output
+    assert "BACKUP_DB is in error on srv-db01.example.com." in result.stdout
+    assert "srv-db01" not in json.dumps(script.requests)
+    events = _events(tmp_path)
+    assert events[0] == "session_start"
+    assert "tool_call" in events
+    assert events[-1] == "session_end"
+
+
+def test_ask_uses_default_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Script(monkeypatch, LLMResponse(text="ok"))
+    cfg = _write_config(tmp_path, default_server="vtom_test")
+    result = runner.invoke(cli.app, ["ask", "hi", "-c", str(cfg)])
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == "ok"
+
+
+def test_ask_without_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Script(monkeypatch)
+    result = runner.invoke(cli.app, ["ask", "hi", "-c", str(_write_config(tmp_path))])
+    assert result.exit_code == 2
+
+
+def test_ask_offline_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Script(monkeypatch)
+    cfg = _write_config(tmp_path)
+    result = runner.invoke(cli.app, ["ask", "hi", "-c", str(cfg), "-s", "vtom_down"])
+    assert result.exit_code == 4
+
+
+def test_ask_denies_approval_without_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job = {"environment": "PROD", "application": "NIGHTLY", "job": "BACKUP_DB"}
+    script = Script(
+        monkeypatch,
+        LLMResponse(text=None, tool_calls=[_call("hold_job", job)]),
+        LLMResponse(text="Not done."),
+    )
+    cfg = _write_config(tmp_path, mode="supervised")
+    result = runner.invoke(cli.app, ["ask", "hold", "-c", str(cfg), "-s", "vtom_test"])
+    assert result.exit_code == 0, result.output
+    tool_message = next(m for m in script.requests[1] if m["role"] == "tool")
+    assert "no interactive terminal" in tool_message["content"]
+
+
+def test_ask_missing_env_var(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Script(monkeypatch)
+    monkeypatch.delenv("HFV_TEST_MISSING", raising=False)
+    cfg = _write_config(tmp_path, llm={"model": "x/y", "api_key_env": "HFV_TEST_MISSING"})
+    result = runner.invoke(cli.app, ["ask", "hi", "-c", str(cfg), "-s", "vtom_test"])
+    assert result.exit_code == 2
+    assert "HFV_TEST_MISSING" in result.output
+
+
+def test_chat_with_piped_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Script(monkeypatch, LLMResponse(text="First answer"), LLMResponse(text="Second answer"))
+    cfg = _write_config(tmp_path, default_server="vtom_test")
+    commands = "\n".join(
+        ["/help", "/servers", "question one", "/clear", "/use vtom_down", "/nope", "question two"]
+    )
+    result = runner.invoke(cli.app, ["chat", "-c", str(cfg), "--no-color"], input=commands + "\n")
+    assert result.exit_code == 0, result.output
+    out = result.output
+    assert "Active server: VTOM Test (read_only)" in out
+    assert "/use <id>" in out
+    assert "First answer" in out
+    assert "Second answer" in out
+    assert "Conversation cleared." in out
+    assert "vtom_down is offline" in out
+    assert "Unknown command: /nope" in out
+
+
+def test_chat_asks_for_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Script(monkeypatch, LLMResponse(text="Hello"))
+    cfg = _write_config(tmp_path)
+    result = runner.invoke(
+        cli.app, ["chat", "-c", str(cfg), "--no-color"], input="wrong\nvtom_test\nhi\n/exit\n"
+    )
+    assert result.exit_code == 0, result.output
+    assert "unknown or disabled server: wrong" in result.output
+    assert "Hello" in result.output
+
+
+def test_servers_and_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Script(monkeypatch)
+    cfg = _write_config(tmp_path)
+    result = runner.invoke(cli.app, ["servers", "-c", str(cfg), "--no-color"])
+    assert result.exit_code == 0, result.output
+    assert "online" in result.output
+    assert "offline" in result.output
+    result = runner.invoke(cli.app, ["check", "-c", str(cfg), "--no-color"])
+    assert result.exit_code == 0, result.output
