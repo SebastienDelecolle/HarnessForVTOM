@@ -200,3 +200,28 @@ def test_dashboard_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert json.dumps("vtom-mcp") in result.output
     assert "error bad Bad" in result.output
     assert "ratio: expected" in result.output
+
+
+async def test_widget_timeout_and_empty_code(tmp_path: Path) -> None:
+    import asyncio
+
+    from harness_for_vtom.config import WidgetConfig
+    from harness_for_vtom.dashboard import run_widget
+
+    class SlowMCP(DashMCP):
+        async def call_tool(
+            self, name: str, arguments: dict[str, Any], *, server_id: str | None = None
+        ) -> tuple[bool, str]:
+            await asyncio.sleep(5)
+            return False, "{}"
+
+    mcp = SlowMCP(_config(tmp_path))
+    widget = WidgetConfig(
+        id="w", title="W", kind="ratio", tool="vtom_execute", arguments={"code": "return 1;"}
+    )
+    result = await run_widget(mcp, "vtom_prod", widget, timeout_s=0.05)
+    assert not result.ok and result.error == "no answer after 0.05 s"
+    empty = widget.model_copy(update={"arguments": {"code": "  "}})
+    result = await run_widget(mcp, "vtom_prod", empty)
+    assert not result.ok and result.error == "the code is empty"
+    assert mcp.calls == []

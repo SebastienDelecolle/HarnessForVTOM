@@ -525,7 +525,7 @@ The web page shows a VTOM dashboard on the left and the chat on the right.
   - `ratio`: `{"value": N, "total": M}` or `[N, M]`. Example: engines ON / engines.
   - `counters`: `{"label": N, ...}` or `[{"status": ..., "count": N}, ...]`. Example: jobs per status.
   - `table`: a list of objects. `columns` selects the keys. A click on a row with `ask` puts the question in the chat input, with `{key}` replaced by the row value. The user sends it.
-- All widgets of the active server run in parallel at start, every `dashboard.refresh_s` seconds, on **Refresh** (`POST /api/dashboard/refresh`), after a server change and after each chat answer.
+- The widgets of the active server run one at a time (some servers do not answer parallel calls), each one stopped after 30 s, and each card shows as soon as its result arrives. A widget with an empty `code` is not run. They run at start, every `dashboard.refresh_s` seconds, on **Refresh** (`POST /api/dashboard/refresh`), after a server change and after each chat answer.
 - Widget queries come from the configuration file, written by the operator. They run **without approval, in every mode**, because no LLM writes them. They **must only read** VTOM data: the harness cannot check JavaScript code.
 - Widget results are not sent to the LLM and are not masked.
 - Audit: a `dashboard_error` record (`widget`, `error`) when the error of a widget appears or changes. Successful refreshes are not audited.

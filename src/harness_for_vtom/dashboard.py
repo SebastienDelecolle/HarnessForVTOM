@@ -111,10 +111,31 @@ def parse(widget: WidgetConfig, text: str) -> Any:
     return shape(widget, extract(value, widget.path))
 
 
-async def run_widget(mcp: MCPManager, server_id: str, widget: WidgetConfig) -> WidgetResult:
+WIDGET_TIMEOUT_S = 30.0
+"""A widget query that takes longer is stopped and shown as an error."""
+
+
+def empty_code(widget: WidgetConfig) -> bool:
+    code = widget.arguments.get("code")
+    return isinstance(code, str) and not code.strip()
+
+
+async def run_widget(
+    mcp: MCPManager, server_id: str, widget: WidgetConfig, *, timeout_s: float = WIDGET_TIMEOUT_S
+) -> WidgetResult:
     started = time.monotonic()
     result = WidgetResult(widget.id, widget.title, widget.kind, ok=False, ask=widget.ask)
-    is_error, text = await mcp.call_tool(widget.tool, widget.arguments, server_id=server_id)
+    if empty_code(widget):
+        result.error = "the code is empty"
+        return result
+    try:
+        is_error, text = await asyncio.wait_for(
+            mcp.call_tool(widget.tool, widget.arguments, server_id=server_id), timeout_s
+        )
+    except TimeoutError:
+        is_error, text = True, f"no answer after {timeout_s:g} s"
+    except Exception as exc:
+        is_error, text = True, f"{type(exc).__name__}: {exc}"
     result.duration_ms = int((time.monotonic() - started) * 1000)
     if is_error:
         result.error = text[:300] or "tool error"
@@ -128,6 +149,8 @@ async def run_widget(mcp: MCPManager, server_id: str, widget: WidgetConfig) -> W
 
 
 async def refresh(mcp: MCPManager, server_id: str) -> list[WidgetResult]:
-    """Run all widgets of a server in parallel."""
+    """Run all widgets of a server, one at a time.
+
+    Some servers do not answer parallel vtom_execute calls on one connection."""
     widgets = mcp.servers[server_id].config.dashboard
-    return list(await asyncio.gather(*(run_widget(mcp, server_id, w) for w in widgets)))
+    return [await run_widget(mcp, server_id, w) for w in widgets]

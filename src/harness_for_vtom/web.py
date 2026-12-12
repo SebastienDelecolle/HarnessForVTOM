@@ -212,16 +212,31 @@ class WebState:
             return
         self.dashboard_loading = True
         self.publish(self.dashboard_event(), keep=False)
+        widgets = mcp.servers[server_id].config.dashboard
+        order = {w.id: i for i, w in enumerate(widgets)}
+        current = {w["id"]: w for w in self.widgets}
+        results: list[dashboard.WidgetResult] = []
         try:
-            results = await dashboard.refresh(mcp, server_id)
+            # One query at a time: some servers do not answer parallel vtom_execute calls.
+            for widget in widgets:
+                result = await dashboard.run_widget(mcp, server_id, widget)
+                if self.dashboard_server != server_id:
+                    return  # the server changed during the refresh
+                # Show each widget as soon as its result arrives.
+                results.append(result)
+                current[result.id] = result.to_dict()
+                self.widgets = sorted(
+                    (w for w in current.values() if w["id"] in order),
+                    key=lambda w: order[w["id"]],
+                )
+                self.publish(self.dashboard_event(), keep=False)
         finally:
             self.dashboard_loading = False
-        if self.dashboard_server != server_id:
-            return  # the server changed during the refresh
-        self._audit_widget_errors(server_id, results)
-        self.widgets = [r.to_dict() for r in results]
-        self.dashboard_updated = max((r.updated for r in results), default="")
-        self.publish(self.dashboard_event(), keep=False)
+            if self.dashboard_server == server_id:
+                if results:
+                    self._audit_widget_errors(server_id, results)
+                    self.dashboard_updated = max(r.updated for r in results)
+                self.publish(self.dashboard_event(), keep=False)
 
     def _audit_widget_errors(self, server_id: str, results: list[dashboard.WidgetResult]) -> None:
         """Write an audit record when the error of a widget appears or changes."""
