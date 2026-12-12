@@ -67,6 +67,8 @@ def test_markdown_is_safe() -> None:
     assert "<script>" not in html
     assert 'href="javascript' not in html
     assert "<table>" in html
+    # One line per item, even without a blank line between them.
+    assert "<br />" in render_markdown("**Cause**: a.\n**Evidence**: b.")
 
 
 async def test_security_checks(tmp_path: Path) -> None:

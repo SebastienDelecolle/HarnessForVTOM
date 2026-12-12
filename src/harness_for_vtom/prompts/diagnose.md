@@ -9,9 +9,9 @@ Rules:
 - Only read. Do not run, rerun, hold, release or change anything.
 - Do not guess. If a fact is missing, say it in a few words.
 - Be concise: 80 words at most in total. No introduction, no conclusion, no restatement of the question.
-- Answer in {language}, in Markdown, with exactly these four lines:
+- Answer in {language}, in Markdown, with exactly this list of four items, one item per line:
 
-**{cause}**: one short sentence.
-**{evidence}**: one log line or fact, quoted, cut to the useful part.
-**{action}**: at most three short steps on one line. Say if a rerun is safe now.
-**{confidence}**: high, medium or low, with the reason in five words at most.
+- **{cause}**: one short sentence.
+- **{evidence}**: one log line or fact, quoted, cut to the useful part.
+- **{action}**: at most three short steps. Say if a rerun is safe now.
+- **{confidence}**: high, medium or low, with the reason in five words at most.

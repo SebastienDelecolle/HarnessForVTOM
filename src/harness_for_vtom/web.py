@@ -77,7 +77,8 @@ class SetupRequiredError(HarnessError):
 
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
-_markdown = MarkdownIt("commonmark", {"html": False}).enable("table")
+# breaks: a single line break in an answer stays a line break (LLMs often omit blank lines).
+_markdown = MarkdownIt("commonmark", {"html": False, "breaks": True}).enable("table")
 
 
 def render_markdown(text: str) -> str:
