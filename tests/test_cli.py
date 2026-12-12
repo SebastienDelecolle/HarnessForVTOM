@@ -233,3 +233,14 @@ def test_chat_in_french(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None
     assert "Termine la session" in out
     assert "Conversation effacée." in out
     assert "Usage LLM : 1 requête(s)" in out
+
+
+def test_diagnose(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Script(monkeypatch, LLMResponse(text="**Probable cause**: disk full."))
+    cfg = _write_config(tmp_path)
+    args = ["diagnose", "BACKUP_DB", "--env", "PROD", "--app", "NIGHTLY", "-c", str(cfg)]
+    result = runner.invoke(cli.app, [*args, "-s", "vtom_test"])
+    assert result.exit_code == 0, result.output
+    assert "disk full" in result.stdout
+    question = script.requests[0][-1]["content"]
+    assert "Diagnose the VTOM job BACKUP_DB of application NIGHTLY in environment PROD" in question

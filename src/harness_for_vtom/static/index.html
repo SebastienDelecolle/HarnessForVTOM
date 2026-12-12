@@ -269,6 +269,15 @@
   .jobs li.new { background: color-mix(in srgb, var(--bad) 9%, transparent); }
   .jobs li.new .name::after { content: attr(data-new); font: 700 10.5px/16px var(--font); color: var(--bad); background: var(--bad-soft); border-radius: 4px; padding: 0 5px; }
 
+  .analyse {
+    margin-left: auto; height: 24px; padding: 0 9px; font-size: 12px; font-weight: 600; border-radius: 6px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--accent); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .analyse:hover { border-color: var(--accent); }
+  .analyse svg { width: 12px; height: 12px; }
+  .alerts-pop li .analyse { grid-column: 2; justify-self: start; margin: 4px 0 0; }
+
   /* Detail sheet */
   .sheet-back { position: fixed; inset: 0; background: rgba(8, 14, 24, .5); z-index: 20; display: none; place-items: center; padding: 24px; }
   .sheet-back.open { display: grid; }
@@ -754,6 +763,7 @@ function jobList(w, rows, columns) {
       if (["job", "env", "app", statusCol, timeCol].includes(c) || !row[c]) continue;
       meta.appendChild(el("span", "", `${c}: ${row[c]}`));
     }
+    if (row.job && (lvl === "lvl-bad" || /err|échec|echec|fail/i.test(w.id + " " + w.title))) meta.appendChild(analyseButton(row));
     li.appendChild(meta);
     if (w.ask) clickable(li, () => askChat(fmt(w.ask, row)));
     list.appendChild(li);
@@ -763,6 +773,9 @@ function jobList(w, rows, columns) {
 function table(columns, rows, ask) {
   const box = el("div", "tbl"), t = el("table"), thead = el("thead"), head = el("tr");
   for (const col of columns) head.appendChild(el("th", "", col));
+  const statusCol = columns.find((c) => STATUS_COLS.test(c));
+  const canAnalyse = columns.includes("job") && statusCol;
+  if (canAnalyse) head.appendChild(el("th"));
   thead.appendChild(head); t.appendChild(thead);
   const tbody = el("tbody");
   for (const row of rows) {
@@ -775,11 +788,32 @@ function table(columns, rows, ask) {
       else { td.className = "num"; td.textContent = value; }
       tr.appendChild(td);
     }
+    if (canAnalyse) {
+      const td = el("td");
+      if (row.job && level(row[statusCol] || "") === "lvl-bad") td.appendChild(analyseButton(row));
+      tr.appendChild(td);
+    }
     if (ask) clickable(tr, () => { closeSheet(); askChat(fmt(ask, row)); });
     tbody.appendChild(tr);
   }
   t.appendChild(tbody); box.appendChild(t);
   return box;
+}
+const SPARK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>';
+function analyseButton(row) {
+  const b = el("button", "analyse");
+  b.type = "button"; b.title = L.dash_analyse_help;
+  b.innerHTML = SPARK;  // static icon
+  b.appendChild(document.createTextNode(L.dash_analyse));
+  b.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    toggleAlerts(false); closeSheet();
+    b.disabled = true;
+    await post("/api/diagnose", {env: row.env || "", app: row.app || "", job: row.job});
+    b.disabled = false;
+  });
+  b.addEventListener("keydown", (e) => e.stopPropagation());
+  return b;
 }
 const CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.8"/></svg>';
 function widgetPanel(w) {
@@ -852,6 +886,7 @@ function renderAlerts() {
   for (const a of [...alertList].reverse()) {
     const li = el("li", (a.id > readMark() ? "unread" : "") + (a.ask ? " ask" : ""));
     li.append(el("span", "t", a.time), el("span", "x", a.text));
+    if (a.job && a.job.job) li.appendChild(analyseButton(a.job));
     if (a.ask) clickable(li, () => { toggleAlerts(false); askChat(a.ask); });
     list.appendChild(li);
   }

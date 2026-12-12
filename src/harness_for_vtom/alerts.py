@@ -38,6 +38,8 @@ class Alert:
     server: str
     ask: str | None = None
     """Question for the assistant, for a new row of a widget with `ask`."""
+    job: dict[str, str] | None = None
+    """env, app, job of the first new job row, for the Analyse button."""
     id: int = field(default_factory=lambda: next(_ids))
     time: str = field(default_factory=lambda: datetime.now().astimezone().strftime("%H:%M:%S"))
 
@@ -100,7 +102,10 @@ def compare(
             except (ValueError, IndexError):
                 ask = None
         text = messages("alert_rows", title=title, count=len(rows), names=names)
-        return [Alert(widget.id, title, text, server, ask)], new_rows
+        job = None
+        if rows[0].get("job"):
+            job = {k: str(rows[0].get(k) or "") for k in KEY_COLUMNS}
+        return [Alert(widget.id, title, text, server, ask, job)], new_rows
     if widget.kind == "ratio":
         old, new = previous["data"], current["data"]
         if new["value"] < old["value"]:

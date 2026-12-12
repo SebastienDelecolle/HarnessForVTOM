@@ -22,6 +22,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 - The web chat shows only the answers. A line shows the number of VTOM calls while the assistant works. **Settings > Interface** shows the tool calls again.
 - Resizable chat in `hfv web`: drag its left edge (or use the arrow keys on it). The browser keeps the width. Double-click: default width. The dashboard grid follows its own width.
 - Dashboard alerts: new job in error, engine or agent down, more errors per status. Bell with unread count, count in the tab title, desktop notifications, new rows marked **new**. Audit event `dashboard_alert`.
+- **Analyse** button on jobs in error and on job alerts, and `hfv diagnose JOB --env ENV --app APP`: the assistant reads the job and its log and answers with probable cause, evidence, proposed action and confidence. It changes nothing.
 
 ### Changed
 

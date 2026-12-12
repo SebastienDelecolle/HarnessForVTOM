@@ -77,6 +77,7 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 | `dashboard` | Dashboard widgets (§10.5) | `config`, `mcp_manager` |
 | `secret_store` | Secret values in the operating-system keyring (§3.2) | — |
 | `alerts` | Dashboard alerts (§10.8) | `config`, `i18n` |
+| `diagnosis` | Prepared question to diagnose a job (§10.9) | `agent`, `i18n` |
 | `widget_builder` | Recommended widgets and query generation (§10.7) | `dashboard`, `llm`, `masking`, `mcp_manager` |
 
 **Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`. Only `secret_store` imports `keyring`.
@@ -473,6 +474,7 @@ Each trim writes a `context_trim` audit record and shows a notice to the user.
 | `hfv web [--server ID] [--port N]` | Start the local web interface (§10.4) |
 | `hfv eval [PATHS] [--model M] [--repeat N]` | Run the evaluation scenarios (§11.1) |
 | `hfv dashboard [--server ID]` | Run the dashboard widgets once (§10.5) |
+| `hfv diagnose JOB [--env ENV] [--app APP] [--server ID]` | Diagnose a job in error, change nothing (§10.9) |
 | `hfv --version` | Show version |
 
 Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
@@ -576,6 +578,16 @@ The harness compares each widget result with the previous one of the same server
 - The page shows a bell with the number of unread alerts, and the number in the tab title. The list keeps the last 50 alerts of the run. A click on an alert with a new job puts the `ask` question in the chat input.
 - **Desktop notifications** (browser preference, needs the browser permission) show each new alert outside the page.
 - Audit: a `dashboard_alert` record (`widget`, `text`) for each alert.
+
+
+### 10.9 Diagnosis of a job in error
+
+**Analyse** asks the assistant to diagnose one job, with a prepared question (`prompts/diagnose.md`).
+
+- The button shows on the rows of job lists in error, on the rows in error of a detail list, and on an alert about a new job. `hfv diagnose JOB --env ENV --app APP` does the same in the terminal.
+- The question asks the LLM to read the job, its last log and, if needed, the related objects. It must not change anything. It answers in the interface language with four sections: probable cause, evidence, proposed action (with "is a rerun safe now"), confidence.
+- The guards (§6) apply to every tool call, as for any question. A proposed action runs only if the operator asks for it afterwards.
+- The chat shows "Analyse job J of application A in E", not the long question. `POST /api/diagnose {env, app, job}` starts the turn.
 
 ---
 

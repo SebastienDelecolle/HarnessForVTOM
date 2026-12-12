@@ -689,6 +689,29 @@ def ask(
     _run(_ask(cfg, question, server, force, verbose, report, report_masked))
 
 
+@app.command()
+def diagnose(
+    job: str,
+    env: Annotated[str, typer.Option("--env", help="Environment of the job.")] = "",
+    application: Annotated[str, typer.Option("--app", help="Application of the job.")] = "",
+    config: ConfigOpt = None,
+    server: ServerOpt = None,
+    force: ForceOpt = False,
+    no_color: NoColorOpt = False,
+    verbose: VerboseOpt = False,
+    report: Annotated[
+        Path | None, typer.Option("--report", help="Write the session report to this file.")
+    ] = None,
+) -> None:
+    """Diagnose a job in error: cause, evidence, proposed action. Change nothing."""
+    from .diagnosis import diagnose_prompt
+    from .i18n import Messages
+
+    cfg = _setup(config, no_color=no_color, verbose=verbose)
+    question = diagnose_prompt(env, application, job, Messages(cfg.ui.language))
+    _run(_ask(cfg, question, server, force, verbose, report, False))
+
+
 async def _ask(
     cfg: HarnessConfig,
     question: str,

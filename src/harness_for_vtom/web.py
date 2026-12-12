@@ -25,7 +25,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import alerts, dashboard, secret_store, widget_builder
+from . import alerts, dashboard, diagnosis, secret_store, widget_builder
 from .agent import Session
 from .audit import AuditLog
 from .config import (
@@ -338,8 +338,9 @@ class WebState:
 
     # -- actions ----------------------------------------------------------------
 
-    def start_turn(self, text: str) -> None:
-        self.publish({"type": "user", "text": text})
+    def start_turn(self, text: str, display: str | None = None) -> None:
+        """Run one question. display: what the chat shows, if not the question itself."""
+        self.publish({"type": "user", "text": display or text})
         self.turn = asyncio.create_task(self._run_turn(text))
         self.publish(self.snapshot(), keep=False)
 
@@ -574,6 +575,30 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         except NoServerError:
             return JSONResponse({"error": state.messages("web_no_server")}, status_code=409)
         state.start_turn(text)
+        return JSONResponse({"ok": True})
+
+    async def diagnose(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        job = str(data.get("job") or "").strip()
+        env = str(data.get("env") or "").strip()
+        app_name = str(data.get("app") or "").strip()
+        if not job:
+            return JSONResponse({"error": "no job"}, status_code=400)
+        if state.busy:
+            return JSONResponse({"error": state.messages("web_busy")}, status_code=409)
+        try:
+            state.live.mcp.active  # noqa: B018 - raises if no server is active
+        except SetupRequiredError:
+            return JSONResponse({"error": state.messages("web_setup")}, status_code=409)
+        except NoServerError:
+            return JSONResponse({"error": state.messages("web_no_server")}, status_code=409)
+        state.start_turn(
+            diagnosis.diagnose_prompt(env, app_name, job, state.messages),
+            diagnosis.diagnose_title(env, app_name, job, state.messages),
+        )
         return JSONResponse({"ok": True})
 
     async def approve(request: Request) -> Response:
@@ -890,6 +915,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             Route("/", index),
             Route("/events", events),
             Route("/api/ask", ask, methods=["POST"]),
+            Route("/api/diagnose", diagnose, methods=["POST"]),
             Route("/api/approve", approve, methods=["POST"]),
             Route("/api/cancel", cancel, methods=["POST"]),
             Route("/api/command", command, methods=["POST"]),
