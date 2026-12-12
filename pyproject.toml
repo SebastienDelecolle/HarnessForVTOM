@@ -32,6 +32,7 @@ dependencies = [
     "rich>=13.7",
     "prompt-toolkit>=3.0.43",
     "jsonschema>=4.21",
+    "keyring>=24",
 ]
 
 [project.scripts]
@@ -66,6 +67,9 @@ target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/harness_for_vtom/i18n.py" = ["E501"]  # message catalog: one message per line
 
 [tool.mypy]
 python_version = "3.11"

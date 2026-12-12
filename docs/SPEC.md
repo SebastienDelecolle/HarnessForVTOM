@@ -71,10 +71,11 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 | `audit` | Write audit records | `config` |
 | `agent` | Run the conversation loop | all of the above |
 | `cli` | User interface | `agent`, `config` |
-| `web` | Local web interface (§10.4) | `agent`, `config`, `i18n` |
+| `web` | Local web interface, dashboard and settings (§10.4–10.6) | `agent`, `config`, `i18n`, `secret_store` |
 | `evaluation` | Evaluation scenarios and checks (§11.1) | `agent`, `config`, `contract`, `llm`, `mcp_manager` |
 | `report` | Session record and Markdown report (§9.3) | `i18n`, `masking` |
 | `dashboard` | Dashboard widgets (§10.5) | `config`, `mcp_manager` |
+| `secret_store` | Secret values in the operating-system keyring (§3.2) | — |
 
 **Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`.
 
@@ -96,6 +97,8 @@ The harness reads the first file found, in this order:
 - The configuration file **never** contains secrets.
 - Secret fields end with `_env`. They hold the **name** of an environment variable.
 - The loader rejects keys named `api_key`, `token`, `password` or `secret` with an explicit error.
+- A value comes from the environment, or else from the **operating-system keyring** (service `harness-for-vtom`, user = variable name): Windows Credential Manager, macOS Keychain, Secret Service on Linux. An environment value wins.
+- The web settings page (§10.6) writes values to the keyring only. It never returns a value: it shows only where it comes from (`keyring`, `env` or missing).
 
 ### 3.3 Schema
 
@@ -526,6 +529,18 @@ The web page shows a VTOM dashboard on the left and the chat on the right.
 - Widget results are not sent to the LLM and are not masked.
 - Audit: a `dashboard_error` record (`widget`, `error`) when the error of a widget appears or changes. Successful refreshes are not audited.
 - `hfv dashboard [--server ID]` runs the widgets once in the terminal and shows their data or errors. Exit code 2 if a widget fails.
+
+### 10.6 Settings and theme
+
+The **Settings** button opens a panel that edits the whole configuration file.
+
+- Tabs: language model, VTOM servers (with HTTP headers), dashboard widgets, safety and audit (agent limits, masking, audit), interface, YAML file.
+- The file is the first one found (§3.1), else `--config`, else the per-user file. `hfv web` starts also without a file or with an invalid file: the page then shows **Configuration required** and the settings.
+- `GET /api/settings` returns the path, the YAML text, the parsed configuration, a template, the keyring availability and the source of each secret.
+- `POST /api/settings` takes `{"config": ...}` (forms) or `{"yaml": "..."}` (YAML tab). The harness validates it with the rules of §3.4, keeps the previous file as `<file>.bak`, writes the new file, closes the session and opens a new one. The page then reloads. Saving from the forms writes the file without comments. Refused while an answer runs.
+- `POST /api/secret {"name", "value"}` stores a value in the keyring. An empty value deletes it. `POST /api/secrets {"names"}` returns the sources.
+- `POST /api/test/llm` sends one short request to a model. `POST /api/test/server` connects to one server and lists its tools. Both use the settings shown, not the saved file.
+- Theme: **auto** (system), **light** or **dark**. The choice stays in the browser (`localStorage`), not in the configuration file.
 
 ---
 

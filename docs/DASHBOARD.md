@@ -19,7 +19,7 @@ Colours: status names that contain `error`, `ko`, `fail` show in red; `running`,
 
 ## Configuration
 
-Add a `dashboard` list to a server in the configuration file:
+Add widgets in **Settings > Dashboard** in `hfv web`, or add a `dashboard` list to a server in the configuration file:
 
 ```yaml
 mcp_servers:

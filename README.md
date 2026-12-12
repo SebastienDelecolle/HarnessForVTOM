@@ -98,6 +98,8 @@ hfv web            # local web interface in the browser
 
 `hfv web` opens a page on `http://127.0.0.1:8765`: a VTOM dashboard (engines, agents, jobs per status, jobs in error...) next to the chat. The widgets are queries in the configuration file; see [docs/DASHBOARD.md](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/docs/DASHBOARD.md). `hfv dashboard` tests them in the terminal. The page listens on this computer only and needs the random token in the start URL. Options: `--port`, `--server`, `--no-browser`. Ctrl+C in the terminal stops it.
 
+The **Settings** button edits the whole configuration: language model, VTOM servers and their headers, widgets, safety, interface, raw YAML. **Test** buttons check the model and each server before you save. Secret values go to the keyring of the operating system (Windows Credential Manager), never to the file. `hfv web` also starts without a configuration file: create it from the page. The theme button switches between light and dark mode.
+
 In a chat session: `/use <id>`, `/servers`, `/usage`, `/export`, `/clear`, `/help`, `/exit`. Ctrl+C stops the current answer.
 
 `/use <id>` (or the server list of `hfv web`) keeps a short summary of the conversation for the new server. The LLM writes it from the masked conversation. Set `agent.on_server_switch: clear` to start from an empty conversation instead.

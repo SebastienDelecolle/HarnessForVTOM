@@ -18,9 +18,15 @@ from rich.markup import escape
 from rich.status import Status
 from rich.table import Table
 
-from . import __version__
+from . import __version__, secret_store
 from .agent import Agent, Session
-from .config import HarnessConfig, check_env_vars, load_config
+from .config import (
+    HarnessConfig,
+    check_env_vars,
+    find_config_path,
+    load_config,
+    user_config_path,
+)
 from .contract import CLASSIC
 from .errors import ConfigError, ExitCode, HarnessError, NoServerError
 from .guards import is_production
@@ -80,6 +86,7 @@ def _setup(
         cfg = load_config(config_path)
     except HarnessError as exc:
         _fail(exc)
+    secret_store.load_into_environ(cfg.required_env_vars())
     global _t
     _t = Messages(cfg.ui.language)
     if no_color or not cfg.ui.color:
@@ -531,13 +538,38 @@ def web(
     ] = False,
     verbose: VerboseOpt = False,
 ) -> None:
-    """Start the local web interface on http://127.0.0.1:PORT."""
-    cfg = _setup(config, verbose=verbose)
-    _run(_web(cfg, server, force, port, not no_browser))
+    """Start the local web interface on http://127.0.0.1:PORT.
+
+    Without a valid configuration, the page opens on the settings."""
+    logging.basicConfig(
+        level=logging.INFO if verbose else logging.CRITICAL,
+        format="%(levelname)s %(name)s: %(message)s",
+        stream=sys.stderr,
+    )
+    path = find_config_path(config) or config or user_config_path()
+    cfg: HarnessConfig | None = None
+    error: str | None = None
+    if path.is_file():
+        try:
+            cfg = load_config(path)
+        except HarnessError as exc:
+            error = str(exc)
+    else:
+        error = f"no configuration file: {path}"
+    global _t
+    if cfg is not None:
+        _t = Messages(cfg.ui.language)
+    _run(_web(cfg, path, error, server, force, port, not no_browser))
 
 
 async def _web(
-    cfg: HarnessConfig, server: str | None, force: bool, port: int, open_browser: bool
+    cfg: HarnessConfig | None,
+    path: Path,
+    error: str | None,
+    server: str | None,
+    force: bool,
+    port: int,
+    open_browser: bool,
 ) -> int:
     import webbrowser
 
@@ -545,29 +577,17 @@ async def _web(
 
     from .web import WebState, create_app
 
-    holder: list[WebState] = []
-
-    async def approve(label: str, mode: str, tool: str, arguments: dict[str, Any]) -> bool:
-        return await holder[0].approve(label, mode, tool, arguments)
-
-    with err.status(_t("connecting")):
-        session = await Session.open(cfg, approve=approve, force=force)
+    state = WebState(session=None, messages=_t, config_path=path, force=force)
+    state.setup_error = error
+    if cfg is not None:
+        with err.status(_t("connecting")):
+            await state.open_session(cfg, server)
+    if state.session is not None:
+        _show_model_warning(state.session)
+        console.print(_servers_table(state.session.mcp))
+    else:
+        err.print(f"[yellow]{_t('web_setup')}[/] {escape(state.setup_error or '')}")
     try:
-        _show_model_warning(session)
-        console.print(_servers_table(session.mcp))
-        state = WebState(session=session, messages=_t)
-        holder.append(state)
-        session.agent.on_tool = state.on_tool
-        session.agent.on_notice = state.on_notice
-        wanted = server or cfg.default_server
-        if wanted is not None:
-            try:
-                await _activate(session, wanted)
-            except NoServerError as exc:
-                err.print(f"[yellow]{escape(str(exc))}[/]")
-        elif len(_online(session.mcp)) == 1:
-            await _activate(session, _online(session.mcp)[0])
-
         app_ = create_app(state, port=port)
         uv_config = uvicorn.Config(
             app_,
@@ -588,11 +608,11 @@ async def _web(
             await uv_server.serve()
         finally:
             state.stop_dashboard()
-            state.cancel_turn()
     finally:
-        if session.agent.usage.requests:
+        session = state.session
+        if session is not None and session.agent.usage.requests:
             err.print(f"[dim]{escape(_usage_text(session.agent))}[/]")
-        await session.close()
+        await state.close_session()
     return int(ExitCode.OK)
 
 

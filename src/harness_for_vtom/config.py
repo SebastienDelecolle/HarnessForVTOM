@@ -269,6 +269,38 @@ def load_yaml(text: str) -> Any:
         raise ConfigError(f"invalid YAML: {exc}") from exc
 
 
+def find_config_path(path: Path | None = None) -> Path | None:
+    """First existing configuration file, or None."""
+    candidates = [path] if path is not None else default_config_paths()
+    return next((c for c in candidates if c.is_file()), None)
+
+
+def user_config_path() -> Path:
+    """Where a new configuration is created: the per-user file (SPEC §3.1)."""
+    return default_config_paths()[-1]
+
+
+def dump_config(config: HarnessConfig) -> str:
+    """YAML text of a configuration. Default values are left out."""
+    data = config.model_dump(mode="json", exclude_defaults=True)
+    data.setdefault("mcp_servers", [])
+    header = (
+        "# Harness for VTOM configuration, written by the web settings page.\n"
+        "# Never write secrets here: *_env fields hold environment variable NAMES.\n"
+    )
+    return header + yaml.safe_dump(data, allow_unicode=True, sort_keys=False, width=100)
+
+
+def write_config(path: Path, text: str) -> None:
+    """Write the file. Keep the previous version as <name>.bak."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file():
+        path.with_suffix(path.suffix + ".bak").write_text(
+            path.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+    path.write_text(text, encoding="utf-8")
+
+
 def load_config(path: Path | None = None) -> HarnessConfig:
     """Load the first configuration file found."""
     candidates = [path] if path is not None else default_config_paths()

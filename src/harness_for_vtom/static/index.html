@@ -4,164 +4,380 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Harness for VTOM</title>
+<script>
+  // Apply the saved theme before the first paint (no flash).
+  (function () {
+    const t = localStorage.getItem("hfv-theme") || "auto";
+    if (t !== "auto") document.documentElement.dataset.theme = t;
+  })();
+</script>
 <style>
+  /* Tokens: a cool operations-room palette. Status colours are signals, not decoration. */
   :root {
-    --bg: #f6f7f9; --panel: #ffffff; --text: #1c2430; --muted: #667085; --line: #e3e7ee;
-    --accent: #2457c5; --accent-text: #ffffff; --user: #e8effc; --ok: #1d7a46; --bad: #b42318;
-    --warn: #b54708; --code: #f2f4f7; --prod: #b42318; --test: #2457c5;
+    --bg: #e8ecf1; --surface: #ffffff; --surface-2: #f2f5f8; --line: #d3dae3; --line-strong: #b8c3d0;
+    --text: #172131; --muted: #5a687b; --faint: #8592a3;
+    --accent: #1d64c9; --accent-ink: #ffffff; --accent-soft: #dce8f8;
+    --ok: #138a5a; --run: #1d64c9; --wait: #b3741a; --bad: #c8372c; --hold: #7350cf;
+    --ok-soft: #dcf2e8; --bad-soft: #fbe3e0; --wait-soft: #f8ecd8;
+    --prod: #c8372c; --test: #1d64c9;
+    --shadow: 0 1px 2px rgba(23, 33, 49, .06), 0 4px 16px rgba(23, 33, 49, .05);
+    --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", sans-serif;
+    --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+    --mono: "Cascadia Mono", "Cascadia Code", Consolas, "SF Mono", ui-monospace, monospace;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1620; --surface: #161f2c; --surface-2: #1c2737; --line: #263345; --line-strong: #34445a;
+    --text: #e2e8f1; --muted: #93a1b5; --faint: #66758a;
+    --accent: #5aa5f4; --accent-ink: #08121f; --accent-soft: #1b3150;
+    --ok: #3fcb8c; --run: #5aa5f4; --wait: #f0b440; --bad: #f2695b; --hold: #a98cf6;
+    --ok-soft: #133a2b; --bad-soft: #3d1c1c; --wait-soft: #3a2c14;
+    --prod: #f2695b; --test: #5aa5f4;
+    --shadow: none;
+    color-scheme: dark;
   }
   @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #12151b; --panel: #1a1f27; --text: #e6e9ef; --muted: #98a2b3; --line: #2b323d;
-      --accent: #6f9cff; --accent-text: #0b1020; --user: #1f2b42; --ok: #4cc38a; --bad: #f97066;
-      --warn: #fdb022; --code: #11151c; --prod: #f97066; --test: #6f9cff;
+    :root:not([data-theme="light"]) {
+      --bg: #0f1620; --surface: #161f2c; --surface-2: #1c2737; --line: #263345; --line-strong: #34445a;
+      --text: #e2e8f1; --muted: #93a1b5; --faint: #66758a;
+      --accent: #5aa5f4; --accent-ink: #08121f; --accent-soft: #1b3150;
+      --ok: #3fcb8c; --run: #5aa5f4; --wait: #f0b440; --bad: #f2695b; --hold: #a98cf6;
+      --ok-soft: #133a2b; --bad-soft: #3d1c1c; --wait-soft: #3a2c14;
+      --prod: #f2695b; --test: #5aa5f4;
+      --shadow: none;
+      color-scheme: dark;
     }
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
-    background: var(--bg); color: var(--text);
-    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    display: flex; flex-direction: column;
+    background: var(--bg); color: var(--text); font: 14px/1.5 var(--font);
+    display: flex; flex-direction: column; -webkit-font-smoothing: antialiased;
   }
-  header {
-    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+  button, select, input, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mono { font-family: var(--mono); font-size: 12.5px; }
+  .num { font-variant-numeric: tabular-nums; }
+  [hidden] { display: none !important; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  /* Buttons */
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px;
+    border: 1px solid var(--line); background: var(--surface); border-radius: 8px; cursor: pointer;
+    white-space: nowrap;
   }
-  header h1 { font-size: 16px; margin: 0 8px 0 0; font-weight: 600; }
-  header label { color: var(--muted); font-size: 13px; }
-  select, button, textarea { font: inherit; color: inherit; }
-  select {
-    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px;
+  .btn:hover { border-color: var(--line-strong); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn.danger { color: var(--bad); }
+  .btn.quiet { border-color: transparent; background: transparent; color: var(--muted); }
+  .btn.quiet:hover { color: var(--text); background: var(--surface-2); }
+  .btn.quiet.danger { color: var(--bad); }
+  .btn.icon { width: 32px; padding: 0; justify-content: center; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn svg { width: 16px; height: 16px; flex: none; }
+
+  /* Top bar */
+  .topbar {
+    display: flex; align-items: center; gap: 14px; padding: 0 16px; height: 56px; flex: none;
+    background: var(--surface); border-bottom: 1px solid var(--line);
   }
-  .badge {
-    font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
-    border: 1px solid currentColor;
+  .brand { display: flex; align-items: center; gap: 10px; font: 600 15px/1 var(--font-display); }
+  .brand svg { width: 26px; height: 26px; }
+  .switcher {
+    display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 4px 0 10px;
+    border: 1px solid var(--line); border-radius: 9px; background: var(--surface-2);
   }
-  .badge.prod { color: var(--prod); }
-  .badge.test { color: var(--test); }
+  .switcher select { border: 0; background: transparent; padding: 4px 2px; min-width: 160px; cursor: pointer; }
+  .switcher select:focus-visible { outline: none; }
+  .switcher:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .switcher option { background: var(--surface); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+  .dot.online { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+  .dot.offline, .dot.rejected { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+  .mode {
+    font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 6px;
+    color: var(--test); background: var(--accent-soft);
+  }
+  .mode.prod { color: var(--prod); background: var(--bad-soft); }
   .spacer { flex: 1; }
-  #usage { color: var(--muted); font-size: 12px; }
+  #usage { color: var(--muted); font-size: 12px; max-width: 360px; text-align: right; line-height: 1.3; }
   #conn { font-size: 12px; color: var(--bad); }
-  #layout { flex: 1; display: flex; min-height: 0; }
-  #dash { flex: 3; overflow-y: auto; padding: 16px; border-right: 1px solid var(--line); }
-  #chat { flex: 2; min-width: 360px; display: flex; flex-direction: column; min-height: 0; }
-  #chat-title { padding: 10px 16px 0; font-size: 13px; font-weight: 600; color: var(--muted); }
-  main { flex: 1; overflow-y: auto; padding: 12px 16px; }
-  #log { display: flex; flex-direction: column; gap: 10px; }
-  @media (max-width: 1000px) {
-    #layout { flex-direction: column; overflow-y: auto; }
-    #dash { flex: none; border-right: none; border-bottom: 1px solid var(--line); }
-    #chat { flex: none; min-width: 0; min-height: 70vh; }
+
+  /* Layout */
+  .layout { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 440px; min-height: 0; }
+  .dash { overflow-y: auto; padding: 22px 24px 32px; }
+  .chat { display: flex; flex-direction: column; min-height: 0; background: var(--surface); border-left: 1px solid var(--line); }
+  @media (max-width: 1100px) {
+    .layout { grid-template-columns: 1fr; grid-template-rows: auto auto; overflow-y: auto; }
+    .dash { overflow: visible; }
+    .chat { border-left: 0; border-top: 1px solid var(--line); min-height: 80vh; }
+    #usage { display: none; }
   }
-  .dash-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
-  .dash-bar h2 { font-size: 15px; margin: 0; }
-  #dash-updated { color: var(--muted); font-size: 12px; }
-  #cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-          padding: 12px 14px; min-width: 0; }
-  .card.wide { grid-column: 1 / -1; }
-  .card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted);
-             display: flex; gap: 8px; align-items: baseline; }
-  .card h3 .count { margin-left: auto; font-weight: 400; font-size: 12px; }
-  .card.err { border-color: var(--bad); }
-  .card .err-text { color: var(--bad); font-size: 13px; overflow-wrap: anywhere; }
-  .big { font-size: 28px; font-weight: 700; }
-  .big small { font-size: 16px; color: var(--muted); font-weight: 400; }
-  .bar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 8px; overflow: hidden; }
-  .bar > div { height: 100%; background: var(--ok); }
-  .lvl-ok { color: var(--ok); } .lvl-bad { color: var(--bad); } .lvl-warn { color: var(--warn); }
-  .lvl-run { color: var(--accent); } .lvl-none { color: var(--text); }
-  .bar > div.lvl-bad { background: var(--bad); } .bar > div.lvl-warn { background: var(--warn); }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .chip { border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; min-width: 70px; }
-  .chip b { display: block; font-size: 20px; }
-  .chip span { font-size: 12px; color: var(--muted); }
-  .tbl { overflow-x: auto; max-height: 360px; overflow-y: auto; }
+  @media (max-width: 640px) {
+    .topbar { gap: 8px; padding: 0 10px; }
+    .brand span, #settings-label, #mode { display: none; }
+    .switcher select { min-width: 110px; }
+  }
+
+  /* Dashboard */
+  .dash-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 14px; }
+  .dash-head h1 { font: 600 22px/1.2 var(--font-display); margin: 0; letter-spacing: -.01em; }
+  .dash-head .updated { color: var(--muted); font-size: 12.5px; }
+  .servers { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-bottom: 18px; }
+  .servers .srv { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .servers .srv small { color: var(--muted); font-size: 12px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+  .panel {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
+    box-shadow: var(--shadow); min-width: 0;
+  }
+  .panel.wide { grid-column: 1 / -1; }
+  .panel.span2 { grid-column: span 2; }
+  @media (max-width: 640px) { .panel.span2 { grid-column: 1 / -1; } }
+  .panel h2 { font-size: 13px; font-weight: 600; margin: 0 0 10px; display: flex; gap: 8px; align-items: baseline; }
+  .panel h2 .count { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; }
+  .panel.err { border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+  .err-text { color: var(--bad); font-size: 13px; overflow-wrap: anywhere; }
+
+  /* Gauge: the instrument of the page */
+  .gauge { position: relative; display: grid; place-items: center; padding-top: 2px; }
+  .gauge svg { width: 100%; max-width: 210px; height: auto; display: block; }
+  .gauge .track { stroke: var(--surface-2); }
+  .gauge .value { transition: stroke-dashoffset .6s ease; }
+  .gauge .read { position: absolute; bottom: 4px; text-align: center; }
+  .gauge .read b { font: 650 30px/1 var(--font-display); font-variant-numeric: tabular-nums; }
+  .gauge .read span { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
+  .lvl-ok { color: var(--ok); stroke: var(--ok); } .lvl-bad { color: var(--bad); stroke: var(--bad); }
+  .lvl-warn { color: var(--wait); stroke: var(--wait); } .lvl-run { color: var(--run); stroke: var(--run); }
+  .lvl-hold { color: var(--hold); stroke: var(--hold); } .lvl-none { color: var(--muted); stroke: var(--faint); }
+
+  /* Status distribution */
+  .stack { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--surface-2); gap: 2px; }
+  .stack > i { display: block; min-width: 3px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; }
+  .legend div { display: grid; grid-template-columns: 10px auto; column-gap: 8px; align-items: baseline; }
+  .legend i { width: 10px; height: 10px; border-radius: 3px; align-self: center; }
+  .legend b { font: 650 20px/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+  .legend span { grid-column: 2; color: var(--muted); font-size: 12px; }
+  .bg-ok { background: var(--ok); } .bg-bad { background: var(--bad); } .bg-warn { background: var(--wait); }
+  .bg-run { background: var(--run); } .bg-hold { background: var(--hold); } .bg-none { background: var(--faint); }
+
+  /* Tables */
+  .tbl { overflow: auto; max-height: 380px; margin: 0 -16px; border-top: 1px solid var(--line); }
   .tbl table { border-collapse: collapse; width: 100%; font-size: 13px; }
-  .tbl th { text-align: left; color: var(--muted); font-weight: 600; position: sticky; top: 0;
-            background: var(--panel); }
-  .tbl th, .tbl td { border-bottom: 1px solid var(--line); padding: 4px 8px; white-space: nowrap; }
-  .tbl tr.ask { cursor: pointer; } .tbl tr.ask:hover td { background: var(--user); }
-  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; }
-  .srv { display: flex; align-items: baseline; gap: 8px; font-size: 13px; padding: 3px 0; }
-  .srv .name { min-width: 0; }
-  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
-  .dot.online { background: var(--ok); } .dot.offline, .dot.rejected { background: var(--bad); }
-  .srv .meta { display: block; color: var(--muted); font-size: 12px; }
-  .msg { padding: 10px 14px; border-radius: 10px; background: var(--panel);
-         border: 1px solid var(--line); overflow-wrap: anywhere; }
-  .msg.user { background: var(--user); align-self: flex-end; max-width: 80%; white-space: pre-wrap; }
-  .msg.answer > :first-child { margin-top: 0; }
-  .msg.answer > :last-child { margin-bottom: 0; }
-  .msg.answer table { border-collapse: collapse; }
+  .tbl th {
+    text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; position: sticky; top: 0;
+    background: var(--surface); padding: 8px 16px; border-bottom: 1px solid var(--line);
+  }
+  .tbl td { padding: 7px 16px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .tbl tr:last-child td { border-bottom: 0; }
+  .tbl tr.ask { cursor: pointer; }
+  .tbl tr.ask:hover td, .tbl tr.ask:focus td { background: var(--surface-2); }
+  .tbl tr.ask:focus { outline: none; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 5px; font-size: 12px; font-weight: 600; }
+  .pill.lvl-bad { background: var(--bad-soft); } .pill.lvl-ok { background: var(--ok-soft); }
+  .pill.lvl-warn { background: var(--wait-soft); } .pill.lvl-run { background: var(--accent-soft); }
+  .hint { color: var(--muted); font-size: 12.5px; }
+  .tbl + .hint { margin-top: 10px; }
+
+  .empty { padding: 28px; }
+  .empty h2 { font: 600 18px/1.3 var(--font-display); margin: 0 0 6px; }
+  .empty p { color: var(--muted); margin: 0 0 16px; max-width: 60ch; }
+  .skeleton { height: 120px; border-radius: 8px; background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2)); background-size: 200% 100%; animation: shimmer 1.4s infinite; }
+  @keyframes shimmer { to { background-position: -200% 0; } }
+
+  /* Chat */
+  .chat-head { display: flex; align-items: center; gap: 6px; padding: 12px 14px 10px 18px; border-bottom: 1px solid var(--line); }
+  .chat-head h2 { font: 600 15px/1 var(--font-display); margin: 0; }
+  #scroll { flex: 1; overflow-y: auto; padding: 16px 18px; }
+  #log { display: flex; flex-direction: column; gap: 12px; }
+  .msg { overflow-wrap: anywhere; }
+  .msg.user {
+    align-self: flex-end; max-width: 88%; white-space: pre-wrap; padding: 9px 13px;
+    background: var(--accent); color: var(--accent-ink); border-radius: 14px 14px 4px 14px;
+  }
+  .msg.answer { padding: 2px 0; }
+  .msg.answer > :first-child { margin-top: 0; } .msg.answer > :last-child { margin-bottom: 0; }
+  .msg.answer table { border-collapse: collapse; font-size: 13px; display: block; overflow-x: auto; }
   .msg.answer th, .msg.answer td { border: 1px solid var(--line); padding: 4px 8px; }
-  .msg pre, .msg code { background: var(--code); border-radius: 6px; font-size: 13px; }
-  .msg pre { padding: 10px; overflow-x: auto; }
-  .tool { font-size: 13px; color: var(--muted); padding-left: 4px; }
-  .tool .ok { color: var(--ok); } .tool .error, .tool .denied { color: var(--bad); }
-  .tool .rejected { color: var(--warn); }
-  .notice { font-size: 13px; color: var(--warn); padding-left: 4px; }
-  .summary { border-left: 3px solid var(--muted); color: var(--muted); font-size: 14px; }
-  .summary h3 { margin: 0 0 6px; font-size: 13px; }
-  .error { color: var(--bad); border-color: var(--bad); }
-  .approval { border: 2px solid var(--warn); }
-  .approval.prod { border-color: var(--prod); }
-  .approval h3 { margin: 0 0 6px; font-size: 14px; }
-  .approval pre { white-space: pre-wrap; margin: 4px 0; }
-  .approval .key { font-weight: 600; font-size: 13px; margin-top: 6px; }
-  .approval .actions { display: flex; gap: 8px; margin-top: 10px; }
-  .approval .result { margin-top: 8px; font-weight: 600; }
-  button {
-    border: 1px solid var(--line); background: var(--panel); border-radius: 8px;
-    padding: 6px 14px; cursor: pointer;
+  .msg.answer a { color: var(--accent); }
+  .msg code { font-family: var(--mono); font-size: 12.5px; background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  .msg pre { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; overflow-x: auto; }
+  .msg pre code { background: none; padding: 0; }
+  .tool { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
+  .tool::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .6; }
+  .tool .ok { color: var(--ok); } .tool .error, .tool .denied { color: var(--bad); } .tool .rejected { color: var(--wait); }
+  .notice { font-size: 12.5px; color: var(--wait); }
+  .msg.error { color: var(--bad); font-size: 13px; }
+  .summary { border-left: 3px solid var(--line-strong); padding: 2px 0 2px 12px; color: var(--muted); font-size: 13px; }
+  .summary h3 { margin: 0 0 4px; font-size: 12.5px; }
+  .approval { border: 1px solid var(--wait); background: var(--wait-soft); border-radius: 12px; padding: 12px 14px; }
+  .approval.prod { border-color: var(--prod); background: var(--bad-soft); }
+  .approval h3 { margin: 0 0 8px; font-size: 13.5px; }
+  .approval .key { font-weight: 600; font-size: 12px; margin-top: 8px; color: var(--muted); }
+  .approval pre { white-space: pre-wrap; margin: 4px 0; background: var(--surface); border-radius: 8px; padding: 8px 10px; font: 12.5px/1.45 var(--mono); }
+  .approval .actions { display: flex; gap: 8px; margin-top: 12px; }
+  .approval .result { margin-top: 8px; font-weight: 600; font-size: 13px; }
+  .thinking { display: flex; gap: 4px; padding: 4px 0; }
+  .thinking i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); animation: blink 1.2s infinite; }
+  .thinking i:nth-child(2) { animation-delay: .2s; } .thinking i:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
+  .composer { padding: 12px 14px 14px; border-top: 1px solid var(--line); }
+  .composer form {
+    display: flex; gap: 8px; align-items: flex-end; padding: 6px; border: 1px solid var(--line);
+    border-radius: 12px; background: var(--surface-2);
   }
-  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
-  button.danger { color: var(--bad); border-color: var(--bad); }
-  button:disabled { opacity: .5; cursor: default; }
-  footer { background: var(--panel); border-top: 1px solid var(--line); padding: 12px 16px; }
-  #composer { display: flex; gap: 8px; align-items: flex-end; }
-  textarea {
-    flex: 1; resize: none; min-height: 44px; max-height: 200px; padding: 10px 12px;
-    border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  .composer form:focus-within { border-color: var(--accent); }
+  .composer textarea {
+    flex: 1; resize: none; min-height: 36px; max-height: 200px; padding: 7px 8px; border: 0;
+    background: transparent; outline: none;
   }
-  .thinking { color: var(--muted); font-size: 13px; padding-left: 4px; }
+  .composer textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Settings drawer */
+  .overlay { position: fixed; inset: 0; background: rgba(8, 14, 24, .45); display: none; z-index: 10; }
+  .overlay.open { display: block; }
+  .drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(940px, 100%); z-index: 11;
+    background: var(--bg); display: grid; grid-template-columns: 210px 1fr; grid-template-rows: auto 1fr auto;
+    transform: translateX(100%); visibility: hidden; transition: transform .22s ease, visibility .22s;
+    box-shadow: -8px 0 32px rgba(0, 0, 0, .18);
+  }
+  .drawer.open { transform: none; visibility: visible; }
+  .drawer header { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 16px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
+  .drawer header h2 { font: 600 18px/1 var(--font-display); margin: 0; }
+  .drawer header .path { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  .drawer nav { background: var(--surface); border-right: 1px solid var(--line); padding: 12px 8px; overflow-y: auto; }
+  .drawer nav button {
+    display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 8px 12px;
+    border-radius: 8px; cursor: pointer; color: var(--muted);
+  }
+  .drawer nav button:hover { color: var(--text); background: var(--surface-2); }
+  .drawer nav button[aria-selected="true"] { color: var(--text); background: var(--accent-soft); font-weight: 600; }
+  .drawer .content { overflow-y: auto; padding: 20px 24px 40px; }
+  .drawer footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 12px 20px; background: var(--surface); border-top: 1px solid var(--line); }
+  .drawer footer .status { flex: 1; font-size: 12.5px; color: var(--muted); }
+  .drawer footer .status.bad { color: var(--bad); } .drawer footer .status.good { color: var(--ok); }
+  @media (max-width: 720px) {
+    .drawer { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr auto; }
+    .drawer nav { display: flex; overflow-x: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 6px; }
+    .drawer nav button { width: auto; white-space: nowrap; }
+  }
+  .section { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; margin-bottom: 16px; }
+  .section > h3 { margin: 0 0 12px; font-size: 14px; display: flex; align-items: center; gap: 10px; }
+  .section > h3 .grow { flex: 1; }
+  .fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 16px; }
+  .field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .field.full { grid-column: 1 / -1; }
+  .field > span { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+  .field small { color: var(--faint); font-size: 12px; }
+  .field input[type=text], .field input[type=number], .field input[type=password], .field select, .field textarea, .secret input {
+    width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2);
+  }
+  .field textarea { height: auto; min-height: 90px; padding: 8px 10px; font: 12.5px/1.5 var(--mono); resize: vertical; }
+  .field input:focus, .field select:focus, .field textarea:focus, .secret input:focus { outline: none; border-color: var(--accent); background: var(--surface); }
+  .field textarea:invalid { border-color: var(--bad); }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 13.5px; cursor: pointer; }
+  .check input { width: 16px; height: 16px; accent-color: var(--accent); }
+  .row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
+  .row > .field { flex: 1; min-width: 140px; }
+  .sub.row { align-items: center; }
+  .secret { display: flex; gap: 8px; align-items: center; margin: 6px 0 10px; flex-wrap: wrap; }
+  .secret input { flex: 1; min-width: 160px; width: auto; }
+  .tag { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 5px; white-space: nowrap; }
+  .tag.ok { color: var(--ok); background: var(--ok-soft); } .tag.bad { color: var(--bad); background: var(--bad-soft); }
+  .tag.info { color: var(--accent); background: var(--accent-soft); }
+  .result { font-size: 12.5px; } .result.ok { color: var(--ok); } .result.bad { color: var(--bad); overflow-wrap: anywhere; }
+  .warning { color: var(--wait); background: var(--wait-soft); border-radius: 8px; padding: 8px 12px; font-size: 12.5px; margin-bottom: 16px; }
+  .sub { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
+  .segmented { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; align-self: flex-start; }
+  .segmented button { border: 0; background: var(--surface); padding: 6px 14px; cursor: pointer; color: var(--muted); }
+  .segmented button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  #yaml { width: 100%; min-height: 60vh; font: 12.5px/1.55 var(--mono); padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); resize: vertical; }
 </style>
 </head>
 <body>
-<header>
-  <h1 id="title">Harness for VTOM</h1>
-  <label for="server" id="server-label">Server</label>
-  <select id="server"></select>
-  <span id="mode" class="badge test"></span>
-  <span class="spacer"></span>
-  <span id="usage"></span>
-  <button id="export" type="button"></button>
-  <button id="clear"></button>
-  <span id="conn"></span>
-</header>
-<div id="layout">
-<section id="dash">
-  <div class="dash-bar">
-    <h2 id="dash-title">Dashboard</h2>
-    <span id="dash-updated"></span>
-    <span class="spacer"></span>
-    <button id="refresh" type="button">Refresh</button>
+<div class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 26 26" aria-hidden="true">
+      <rect x="1" y="1" width="24" height="24" rx="7" fill="var(--accent)"/>
+      <rect x="6" y="7" width="9" height="3" rx="1.5" fill="var(--accent-ink)"/>
+      <rect x="9" y="11.5" width="11" height="3" rx="1.5" fill="var(--accent-ink)" opacity=".75"/>
+      <rect x="6" y="16" width="6" height="3" rx="1.5" fill="var(--accent-ink)" opacity=".5"/>
+    </svg>
+    <span id="title">Harness for VTOM</span>
   </div>
-  <div id="cards"></div>
-</section>
-<section id="chat">
-<div id="chat-title"></div>
-<main id="scroll"><div id="log"></div></main>
-<footer>
-  <form id="composer">
-    <textarea id="input" rows="1"></textarea>
-    <button id="send" class="primary" type="submit"></button>
-    <button id="stop" class="danger" type="button" hidden></button>
-  </form>
-</footer>
-</section>
+  <label class="switcher" id="switcher">
+    <span class="dot" id="server-dot"></span>
+    <select id="server" aria-label="Server"></select>
+  </label>
+  <span id="mode" class="mode" hidden></span>
+  <span class="spacer"></span>
+  <span id="usage" class="num"></span>
+  <span id="conn"></span>
+  <button id="theme" class="btn quiet icon" type="button">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/></svg>
+  </button>
+  <button id="open-settings" class="btn" type="button">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h7M12 4h2M2 12h2M7 12h7"/><circle cx="10.5" cy="4" r="1.5"/><circle cx="5.5" cy="12" r="1.5"/></svg>
+    <span id="settings-label">Settings</span>
+  </button>
 </div>
+
+<div class="layout">
+  <section class="dash" aria-labelledby="dash-title">
+    <div class="dash-head">
+      <h1 id="dash-title">Dashboard</h1>
+      <span class="updated" id="dash-updated"></span>
+      <span class="spacer"></span>
+      <button id="refresh" class="btn quiet" type="button">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 8A5.5 5.5 0 1 1 11.8 4"/><path d="M12 1.5V4.5H9"/></svg>
+        <span id="refresh-label">Refresh</span>
+      </button>
+    </div>
+    <div class="servers" id="servers"></div>
+    <div class="grid" id="cards"></div>
+  </section>
+
+  <section class="chat" aria-labelledby="chat-title">
+    <div class="chat-head">
+      <h2 id="chat-title">Assistant</h2>
+      <span class="spacer"></span>
+      <button id="export" class="btn quiet" type="button"></button>
+      <button id="clear" class="btn quiet" type="button"></button>
+    </div>
+    <main id="scroll"><div id="log" aria-live="polite"></div></main>
+    <div class="composer">
+      <form id="composer">
+        <textarea id="input" rows="1"></textarea>
+        <button id="send" class="btn primary" type="submit"></button>
+        <button id="stop" class="btn danger" type="button" hidden></button>
+      </form>
+    </div>
+  </section>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<aside class="drawer" id="drawer" aria-hidden="true" aria-labelledby="set-title">
+  <header>
+    <h2 id="set-title">Settings</h2>
+    <span class="path" id="set-path"></span>
+    <span class="spacer"></span>
+    <button id="set-close-x" class="btn quiet icon" type="button" aria-label="Close">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/></svg>
+    </button>
+  </header>
+  <nav id="set-tabs" role="tablist"></nav>
+  <div class="content" id="set-content"></div>
+  <footer>
+    <span class="status" id="set-status"></span>
+    <button id="set-close" class="btn" type="button"></button>
+    <button id="set-save" class="btn primary" type="button"></button>
+  </footer>
+</aside>
+
 <script>
 "use strict";
 // The token comes in the URL once, then stays in this tab only (sessionStorage).
@@ -171,38 +387,60 @@ const token = sessionStorage.getItem("hfv-token") || "";
 history.replaceState(null, "", location.pathname);  // keep the token out of the address bar
 const $ = (id) => document.getElementById(id);
 const log = $("log"), scroll = $("scroll"), input = $("input");
-let L = {}, busy = false, servers = [], active = null, thinking = null, dash = null;
+let L = {}, busy = false, servers = [], active = null, thinking = null, dash = null, setupError = null;
 
 function el(tag, cls, text) {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
+  if (text !== undefined && text !== null) e.textContent = text;
   return e;
+}
+function fmt(template, values) {
+  return (template || "").replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
 }
 function add(node) {
   const atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
   log.insertBefore(node, thinking && thinking.parentNode === log ? thinking : null);
   if (atBottom) scroll.scrollTop = scroll.scrollHeight;
 }
-async function post(path, data) {
+async function api(path, data) {
   const r = await fetch(path, {
-    method: "POST",
+    method: data === undefined ? "GET" : "POST",
     headers: {"Content-Type": "application/json", "X-HFV-Token": token},
-    body: JSON.stringify(data || {}),
+    body: data === undefined ? undefined : JSON.stringify(data),
   });
-  if (!r.ok) {
-    let msg = r.statusText;
-    try { msg = (await r.json()).error || msg; } catch (e) {}
-    add(el("div", "msg error", (L.error || "Error:") + " " + msg));
-  }
+  let json = {};
+  try { json = await r.json(); } catch (e) { /* empty body */ }
+  return {ok: r.ok, data: json, error: json.error || (r.ok ? null : r.statusText)};
+}
+async function post(path, data) {
+  const r = await api(path, data || {});
+  if (!r.ok) add(el("div", "msg error", (L.error || "Error:") + " " + r.error));
   return r.ok;
 }
+
+// -- theme ----------------------------------------------------------------------------
+function currentTheme() { return localStorage.getItem("hfv-theme") || "auto"; }
+function setTheme(t) {
+  localStorage.setItem("hfv-theme", t);
+  if (t === "auto") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+}
+$("theme").onclick = () => {
+  const dark = document.documentElement.dataset.theme === "dark" ||
+    (currentTheme() === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+  setTheme(dark ? "light" : "dark");
+};
+
+// -- state and chat -------------------------------------------------------------------
 function setBusy(value) {
   busy = value;
   $("send").hidden = value; $("stop").hidden = !value;
-  $("server").disabled = value; $("clear").disabled = value;
+  $("server").disabled = value || !!setupError; $("clear").disabled = value;
+  input.disabled = !!setupError; $("send").disabled = !!setupError;
   if (value && !thinking) {
-    thinking = el("div", "thinking", "…");
+    thinking = el("div", "thinking");
+    thinking.append(el("i"), el("i"), el("i"));
     log.appendChild(thinking);
     scroll.scrollTop = scroll.scrollHeight;
   } else if (!value && thinking) {
@@ -210,138 +448,41 @@ function setBusy(value) {
   }
 }
 function renderState(s) {
-  servers = s.servers; active = s.active;
+  servers = s.servers; active = s.active; setupError = s.setup_error;
   const sel = $("server");
   sel.textContent = "";
-  if (!active) sel.appendChild(el("option", "", "—"));
+  if (!active) sel.appendChild(el("option", "", setupError ? L.set_setup_title : L.web_no_server));
   for (const srv of servers) {
-    const o = el("option", "", `${srv.label} (${srv.status_text})`);
+    const o = el("option", "", srv.label);
     o.value = srv.id;
-    o.disabled = srv.status === "rejected";
+    o.disabled = srv.status !== "online" && srv.status !== "offline";
     o.selected = srv.id === active;
     if (srv.reason) o.title = srv.reason;
     sel.appendChild(o);
   }
   const cur = servers.find((x) => x.id === active);
+  $("server-dot").className = "dot " + (cur ? cur.status : "");
   const mode = $("mode");
-  mode.textContent = cur ? cur.mode + (cur.code_mode ? " · code mode" : "") : (L.web_no_server || "");
-  mode.className = "badge " + (cur && cur.production ? "prod" : "test");
-  $("usage").textContent = s.usage;
+  mode.hidden = !cur;
+  if (cur) {
+    mode.textContent = cur.mode + (cur.code_mode ? " · code mode" : "");
+    mode.className = "mode" + (cur.production ? " prod" : "");
+  }
+  $("usage").textContent = s.usage || "";
   setBusy(s.busy);
   renderDash();
 }
-function fmt(template, values) {
-  return (template || "").replace(/\{(\w+)\}/g, (m, k) => (k in values ? values[k] : m));
-}
-function level(label) {
-  const t = String(label).toLowerCase();
-  if (/(err|ko|fail|abort|échec|echec|off|down)/.test(t)) return "lvl-bad";
-  if (/(run|cours|exec|start)/.test(t)) return "lvl-run";
-  if (/(wait|attente|hold|susp|pause|warn)/.test(t)) return "lvl-warn";
-  if (/(^ok|ok$|success|termin|finish|done|^on$|up)/.test(t)) return "lvl-ok";
-  return "lvl-none";
-}
-function num(n) { return Number.isInteger(n) ? String(n) : n.toFixed(1); }
-function card(title, cls) {
-  const c = el("div", "card" + (cls ? " " + cls : ""));
-  const h = el("h3", "", title);
-  c.appendChild(h);
-  return [c, h];
-}
-function healthCard() {
-  const [c] = card(L.dash_health || "Servers");
-  for (const srv of servers) {
-    const row = el("div", "srv");
-    const name = el("div", "name", srv.label);
-    const meta = [srv.status_text, srv.mode, srv.vtom_version && "VTOM " + srv.vtom_version]
-      .filter(Boolean).join(" · ");
-    name.appendChild(el("span", "meta", meta));
-    row.append(el("span", "dot " + srv.status), name);
-    if (srv.reason) row.title = srv.reason;
-    c.appendChild(row);
-  }
-  return c;
-}
-function widgetCard(w) {
-  const [c, h] = card(w.title, w.kind === "table" ? "wide" : "");
-  if (!w.ok) {
-    c.classList.add("err");
-    c.appendChild(el("div", "err-text", (L.error || "Error:") + " " + w.error));
-    return c;
-  }
-  if (w.kind === "ratio") {
-    const {value, total} = w.data;
-    const lvl = total > 0 && value >= total ? "lvl-ok" : value === 0 && total > 0 ? "lvl-bad" : "lvl-warn";
-    const big = el("div", "big " + lvl, num(value));
-    big.appendChild(el("small", "", " / " + num(total)));
-    const bar = el("div", "bar"), fill = el("div", lvl);
-    fill.style.width = (total > 0 ? Math.min(100, (100 * value) / total) : 0) + "%";
-    bar.appendChild(fill);
-    c.append(big, bar);
-  } else if (w.kind === "counters") {
-    const chips = el("div", "chips");
-    for (const [label, count] of w.data) {
-      const chip = el("div", "chip");
-      chip.append(el("b", level(label), num(count)), el("span", "", label));
-      chips.appendChild(chip);
-    }
-    c.appendChild(chips);
-  } else {
-    const {columns, rows, total} = w.data;
-    h.appendChild(el("span", "count",
-      rows.length < total ? fmt(L.dash_rows, {shown: rows.length, total}) : String(total)));
-    const box = el("div", "tbl"), table = el("table"), head = el("tr");
-    for (const col of columns) head.appendChild(el("th", "", col));
-    table.appendChild(head);
-    for (const row of rows) {
-      const tr = el("tr", w.ask ? "ask" : "");
-      for (const col of columns) {
-        const td = el("td", "", row[col] ?? "");
-        if (/status|statut|state|état|etat/i.test(col)) td.className = level(row[col] ?? "");
-        tr.appendChild(td);
-      }
-      if (w.ask) tr.onclick = () => {
-        input.value = fmt(w.ask, row); input.focus();
-        input.dispatchEvent(new Event("input"));
-      };
-      table.appendChild(tr);
-    }
-    box.appendChild(table);
-    c.appendChild(box);
-    if (w.ask && rows.length) c.appendChild(el("div", "hint", L.dash_ask_hint));
-  }
-  return c;
-}
-function renderDash() {
-  const cards = $("cards");
-  cards.textContent = "";
-  if (servers.length) cards.appendChild(healthCard());
-  if (!dash) return;
-  if (!dash.server) {
-    const [c] = card(L.dash_title); c.appendChild(el("div", "hint", L.dash_no_server));
-    cards.appendChild(c);
-  } else if (!dash.widgets.length && !dash.loading) {
-    const [c] = card(L.dash_title, "wide"); c.appendChild(el("div", "hint", L.dash_empty));
-    cards.appendChild(c);
-  }
-  for (const w of dash.widgets) cards.appendChild(widgetCard(w));
-  $("dash-updated").textContent = dash.loading ? L.dash_loading
-    : dash.updated ? fmt(L.dash_updated, {time: dash.updated, seconds: dash.refresh_s}) : "";
-  $("refresh").disabled = !!dash.loading;
-}
 function renderApproval(ev) {
-  const box = el("div", "msg approval" + (ev.production ? " prod" : ""));
+  const box = el("div", "approval" + (ev.production ? " prod" : ""));
   box.id = "approval-" + ev.id;
   box.appendChild(el("h3", "", `${ev.label} (${ev.mode}) — ${ev.tool}`));
-  box.appendChild(el("div", "key", L.approval_arguments.trim()));
   for (const [key, value] of Object.entries(ev.arguments)) {
     box.appendChild(el("div", "key", key));
-    const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
-    box.appendChild(el("pre", "", text));
+    box.appendChild(el("pre", "", typeof value === "string" ? value : JSON.stringify(value, null, 2)));
   }
   const actions = el("div", "actions");
-  const yes = el("button", "primary", L.web_approve);
-  const no = el("button", "danger", L.web_deny);
+  const yes = el("button", "btn primary", L.web_approve);
+  const no = el("button", "btn danger", L.web_deny);
   yes.type = no.type = "button";
   yes.onclick = () => { yes.disabled = no.disabled = true; post("/api/approve", {id: ev.id, approved: true}); };
   no.onclick = () => { yes.disabled = no.disabled = true; post("/api/approve", {id: ev.id, approved: false}); };
@@ -350,21 +491,173 @@ function renderApproval(ev) {
   add(box);
   yes.focus();
 }
+
+// -- dashboard ------------------------------------------------------------------------
+function level(label) {
+  const t = String(label).toLowerCase();
+  if (/(err|ko|fail|abort|échec|echec|\boff\b|down|crash)/.test(t)) return "lvl-bad";
+  if (/(run|cours|exec|start)/.test(t)) return "lvl-run";
+  if (/(hold|susp|pause|bloq)/.test(t)) return "lvl-hold";
+  if (/(wait|attente|warn|pending)/.test(t)) return "lvl-warn";
+  if (/(^ok|ok$|success|termin|finish|done|^on$|\bup\b)/.test(t)) return "lvl-ok";
+  return "lvl-none";
+}
+function num(n) { return Number.isInteger(n) ? n.toLocaleString() : Number(n).toFixed(1); }
+function panel(title, cls) {
+  const c = el("div", "panel" + (cls ? " " + cls : ""));
+  const h = el("h2", "", title);
+  c.appendChild(h);
+  return [c, h];
+}
+const SVG = "http://www.w3.org/2000/svg";
+function svg(tag, attrs) {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+}
+// Semicircle gauge: green when all are up, red when none is, amber between.
+function gauge(value, total) {
+  const ratio = total > 0 ? Math.max(0, Math.min(1, value / total)) : 0;
+  const lvl = total > 0 && value >= total ? "lvl-ok" : value === 0 && total > 0 ? "lvl-bad" : "lvl-warn";
+  const box = el("div", "gauge");
+  const s = svg("svg", {viewBox: "0 0 200 112", role: "img", "aria-label": `${value} / ${total}`});
+  const arc = "M 16 100 A 84 84 0 0 1 184 100";
+  s.appendChild(svg("path", {d: arc, class: "track", fill: "none", "stroke-width": 14, "stroke-linecap": "round"}));
+  const len = Math.PI * 84;
+  s.appendChild(svg("path", {d: arc, class: "value " + lvl, fill: "none", "stroke-width": 14, "stroke-linecap": "round",
+    "stroke-dasharray": len, "stroke-dashoffset": len * (1 - ratio)}));
+  for (let i = 1; i < 4; i++) {  // ticks at 25, 50 and 75 %
+    const a = Math.PI * (1 - i / 4), r1 = 66, r2 = 72;
+    s.appendChild(svg("line", {x1: 100 + r1 * Math.cos(a), y1: 100 - r1 * Math.sin(a),
+      x2: 100 + r2 * Math.cos(a), y2: 100 - r2 * Math.sin(a), stroke: "var(--line-strong)", "stroke-width": 1.5}));
+  }
+  const read = el("div", "read");
+  read.append(el("b", lvl, num(value)), el("span", "", " / " + num(total)));
+  box.append(s, read);
+  return box;
+}
+function widgetPanel(w) {
+  const cls = w.kind === "table" ? "wide" : w.kind === "counters" ? "span2" : "";
+  const [c, h] = panel(w.title, cls);
+  if (!w.ok) {
+    c.classList.add("err");
+    c.appendChild(el("div", "err-text", w.error));
+    return c;
+  }
+  if (w.kind === "ratio") {
+    c.appendChild(gauge(w.data.value, w.data.total));
+  } else if (w.kind === "counters") {
+    const total = w.data.reduce((a, [, n]) => a + n, 0);
+    h.appendChild(el("span", "count num", num(total)));
+    const bar = el("div", "stack"), legend = el("div", "legend");
+    for (const [label, count] of w.data) {
+      const color = level(label).replace("lvl-", "bg-");
+      const seg = el("i", color);
+      seg.style.flexGrow = String(count);
+      seg.title = `${label}: ${count}`;
+      if (count > 0) bar.appendChild(seg);
+      const item = el("div");
+      item.append(el("i", color), el("b", "", num(count)), el("span", "", label));
+      legend.appendChild(item);
+    }
+    c.append(bar, legend);
+  } else {
+    const {columns, rows, total} = w.data;
+    h.appendChild(el("span", "count num",
+      rows.length < total ? fmt(L.dash_rows, {shown: rows.length, total}) : num(total)));
+    if (!rows.length) { c.appendChild(el("div", "hint", "—")); return c; }
+    const box = el("div", "tbl"), table = el("table"), thead = el("thead"), head = el("tr");
+    for (const col of columns) head.appendChild(el("th", "", col));
+    thead.appendChild(head); table.appendChild(thead);
+    const tbody = el("tbody");
+    for (const row of rows) {
+      const tr = el("tr", w.ask ? "ask" : "");
+      for (const col of columns) {
+        const value = row[col] ?? "";
+        const td = el("td");
+        if (/status|statut|state|état|etat/i.test(col)) td.appendChild(el("span", "pill " + level(value), value));
+        else if (/job|name|nom|app|env|script/i.test(col)) { td.className = "mono"; td.textContent = value; }
+        else { td.className = "num"; td.textContent = value; }
+        tr.appendChild(td);
+      }
+      if (w.ask) {
+        tr.tabIndex = 0;
+        tr.onclick = tr.onkeydown = (e) => {
+          if (e.type === "keydown" && e.key !== "Enter") return;
+          input.value = fmt(w.ask, row); input.focus(); input.dispatchEvent(new Event("input"));
+        };
+      }
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody); box.appendChild(table); c.appendChild(box);
+    if (w.ask) c.appendChild(el("div", "hint", L.dash_ask_hint));
+  }
+  return c;
+}
+function renderDash() {
+  const strip = $("servers");
+  strip.textContent = "";
+  for (const srv of servers) {
+    const item = el("div", "srv");
+    const meta = [srv.status_text, srv.vtom_version && "VTOM " + srv.vtom_version].filter(Boolean).join(", ");
+    item.append(el("span", "dot " + srv.status), el("span", "", srv.label), el("small", "", meta));
+    if (srv.reason) item.title = srv.reason;
+    strip.appendChild(item);
+  }
+  const cards = $("cards");
+  cards.textContent = "";
+  $("refresh").hidden = !!setupError;
+  if (setupError) {
+    const [c, h] = panel(L.set_setup_title, "wide empty");
+    h.remove(); c.appendChild(el("h2", "", L.set_setup_title));
+    c.appendChild(el("p", "", L.set_setup_text));
+    if (setupError !== "no configuration") c.appendChild(el("p", "err-text", setupError));
+    const b = el("button", "btn primary", L.set_open); b.type = "button"; b.onclick = () => openSettings();
+    c.appendChild(b);
+    cards.appendChild(c);
+    $("dash-updated").textContent = "";
+    return;
+  }
+  if (!dash) return;
+  if (!dash.server) {
+    const [c] = panel(L.dash_title, "wide"); c.appendChild(el("div", "hint", L.dash_no_server));
+    cards.appendChild(c);
+  } else if (!dash.widgets.length && dash.loading) {
+    for (let i = 0; i < 3; i++) { const [c] = panel(""); c.appendChild(el("div", "skeleton")); cards.appendChild(c); }
+  } else if (!dash.widgets.length) {
+    const [c] = panel(L.dash_title, "wide"); c.appendChild(el("div", "hint", L.dash_empty));
+    const b = el("button", "btn", L.set_open); b.type = "button"; b.style.marginTop = "12px";
+    b.onclick = () => openSettings("dashboard");
+    c.appendChild(b);
+    cards.appendChild(c);
+  }
+  const order = {ratio: 0, counters: 1, table: 2};
+  for (const w of [...dash.widgets].sort((a, b) => order[a.kind] - order[b.kind])) cards.appendChild(widgetPanel(w));
+  $("dash-updated").textContent = dash.loading ? L.dash_loading
+    : dash.updated ? fmt(L.dash_updated, {time: dash.updated, seconds: dash.refresh_s}) : "";
+  $("refresh").disabled = !!dash.loading;
+}
+
+// -- events ---------------------------------------------------------------------------
+function applyLabels(language) {
+  document.documentElement.lang = language || "en";
+  $("title").textContent = L.web_title; document.title = L.web_title;
+  input.placeholder = L.web_placeholder; $("send").textContent = L.web_send;
+  $("stop").textContent = L.web_stop; $("clear").textContent = L.web_clear;
+  $("export").textContent = L.web_export; $("dash-title").textContent = L.dash_title;
+  $("refresh-label").textContent = L.dash_refresh; $("chat-title").textContent = L.dash_chat;
+  $("settings-label").textContent = L.set_open; $("theme").title = L.set_theme_toggle;
+  $("theme").setAttribute("aria-label", L.set_theme_toggle);
+  $("server").setAttribute("aria-label", L.web_server);
+  $("set-title").textContent = L.set_title; $("set-close").textContent = L.set_close;
+  $("set-save").textContent = L.set_save;
+}
 function handle(ev) {
   switch (ev.type) {
-    case "hello":
-      L = ev.labels; document.documentElement.lang = ev.language;
-      $("title").textContent = L.web_title; document.title = L.web_title;
-      $("server-label").textContent = L.web_server;
-      input.placeholder = L.web_placeholder; $("send").textContent = L.web_send;
-      $("stop").textContent = L.web_stop; $("clear").textContent = L.web_clear;
-      $("export").textContent = L.web_export;
-      $("dash-title").textContent = L.dash_title; $("refresh").textContent = L.dash_refresh;
-      $("chat-title").textContent = L.dash_chat;
-      log.textContent = ""; thinking = null;
-      break;
+    case "hello": L = ev.labels; applyLabels(ev.language); log.textContent = ""; thinking = null; break;
     case "state": renderState(ev); break;
     case "dashboard": dash = ev; renderDash(); break;
+    case "reload": location.reload(); break;
     case "clear": log.textContent = ""; thinking = null; setBusy(busy); break;
     case "user": add(el("div", "msg user", ev.text)); break;
     case "answer": {
@@ -376,8 +669,8 @@ function handle(ev) {
     }
     case "tool": {
       const d = el("div", "tool");
-      d.append(L.tool + " ", el("strong", "", ev.tool), " ", el("span", ev.outcome, ev.outcome_text));
-      if (ev.detail) d.append(" · " + ev.detail);
+      d.append(el("span", "mono", ev.tool), el("span", ev.outcome, ev.outcome_text));
+      if (ev.detail) d.append(el("span", "", ev.detail));
       add(d);
       break;
     }
@@ -390,9 +683,8 @@ function handle(ev) {
       }
       break;
     }
-    case "notice": add(el("div", "notice", ev.text)); break;
     case "summary": {
-      const d = el("div", "msg summary");
+      const d = el("div", "summary");
       d.appendChild(el("h3", "", ev.title));
       const body = el("div");
       body.innerHTML = ev.html;  // rendered by the server with raw HTML disabled
@@ -400,6 +692,7 @@ function handle(ev) {
       add(d);
       break;
     }
+    case "notice": add(el("div", "notice", ev.text)); break;
     case "error": add(el("div", "msg error", (L.error || "Error:") + " " + ev.text)); break;
   }
 }
@@ -423,6 +716,8 @@ input.addEventListener("input", () => {
 });
 $("stop").onclick = () => post("/api/cancel");
 $("refresh").onclick = () => post("/api/dashboard/refresh");
+$("clear").onclick = () => post("/api/command", {name: "clear"});
+$("server").onchange = (e) => post("/api/command", {name: "use", server: e.target.value});
 $("export").onclick = async () => {
   const r = await fetch("/api/export", {headers: {"X-HFV-Token": token}});
   if (!r.ok) { add(el("div", "msg error", (L.error || "Error:") + " " + r.statusText)); return; }
@@ -433,8 +728,388 @@ $("export").onclick = async () => {
   document.body.appendChild(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 };
-$("clear").onclick = () => post("/api/command", {name: "clear"});
-$("server").onchange = (e) => post("/api/command", {name: "use", server: e.target.value});
+
+// -- settings -------------------------------------------------------------------------
+let S = null;          // settings response: config, yaml, secrets...
+let cfg = null;        // configuration being edited
+let tab = "llm", dirty = false;
+const TABS = ["llm", "servers", "dashboard", "safety", "interface", "yaml"];
+
+function status(text, kind) {
+  const s = $("set-status");
+  s.textContent = text || ""; s.className = "status" + (kind ? " " + kind : "");
+}
+function touch() { dirty = true; status(L.set_unsaved); }
+async function openSettings(which) {
+  const r = await api("/api/settings");
+  if (!r.ok) { add(el("div", "msg error", (L.error || "Error:") + " " + r.error)); return; }
+  S = r.data;
+  cfg = structuredClone(S.config || S.template);
+  dirty = false;
+  if (which) tab = which;
+  $("set-path").textContent = fmt(L.set_file, {path: S.path}) + (S.exists ? "" : " (" + L.set_new_file + ")");
+  status(S.error || (S.exists ? L.set_form_note : ""), S.error ? "bad" : "");
+  $("overlay").classList.add("open"); $("drawer").classList.add("open");
+  $("drawer").setAttribute("aria-hidden", "false");
+  renderSettings();
+  $("set-tabs").querySelector("[aria-selected=true]")?.focus();
+}
+function closeSettings() {
+  $("overlay").classList.remove("open"); $("drawer").classList.remove("open");
+  $("drawer").setAttribute("aria-hidden", "true");
+  $("open-settings").focus();
+}
+$("open-settings").onclick = () => openSettings();
+$("set-close").onclick = $("set-close-x").onclick = $("overlay").onclick = closeSettings;
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("drawer").classList.contains("open")) closeSettings();
+});
+
+function renderSettings() {
+  const nav = $("set-tabs");
+  nav.textContent = "";
+  for (const t of TABS) {
+    const b = el("button", "", L["set_tab_" + t]);
+    b.type = "button"; b.setAttribute("role", "tab"); b.setAttribute("aria-selected", String(t === tab));
+    b.onclick = () => {
+      if (tab === "yaml" && t !== "yaml" && dirty) { status(L.set_yaml_pending, "bad"); return; }
+      tab = t; renderSettings();
+    };
+    nav.appendChild(b);
+  }
+  const c = $("set-content");
+  c.textContent = "";
+  ({llm: tabLLM, servers: tabServers, dashboard: tabDashboard, safety: tabSafety,
+    interface: tabInterface, yaml: tabYaml})[tab](c);
+  c.scrollTop = 0;
+}
+
+// Form helpers. Each input writes into cfg at once.
+function section(parent, title, ...extra) {
+  const s = el("div", "section");
+  const h = el("h3", "", title);
+  if (extra.length) { h.appendChild(el("span", "grow")); h.append(...extra); }
+  s.appendChild(h);
+  parent.appendChild(s);
+  return s;
+}
+function fields(parent) { const f = el("div", "fields"); parent.appendChild(f); return f; }
+function field(parent, label, control, help, full) {
+  const f = el("label", "field" + (full ? " full" : ""));
+  f.append(el("span", "", label), control);
+  if (help) f.appendChild(el("small", "", help));
+  parent.appendChild(f);
+  return f;
+}
+function text(obj, key, opts = {}) {
+  const i = el("input"); i.type = opts.type || "text";
+  i.value = obj[key] ?? ""; if (opts.placeholder) i.placeholder = opts.placeholder;
+  i.spellcheck = false;
+  i.oninput = () => {
+    const v = i.value;
+    if (opts.type === "number") obj[key] = v === "" ? (opts.nullable ? null : obj[key]) : Number(v);
+    else obj[key] = v === "" && opts.nullable ? null : v;
+    touch(); if (opts.onchange) opts.onchange();
+  };
+  return i;
+}
+function select(obj, key, options, onchange) {
+  const s = el("select");
+  for (const [value, label] of options) {
+    const o = el("option", "", label); o.value = value; o.selected = (obj[key] ?? "") === value; s.appendChild(o);
+  }
+  s.onchange = () => { obj[key] = s.value === "" ? null : s.value; touch(); if (onchange) onchange(); };
+  return s;
+}
+function check(parent, obj, key, label) {
+  const l = el("label", "check"), i = el("input");
+  i.type = "checkbox"; i.checked = !!obj[key];
+  i.onchange = () => { obj[key] = i.checked; touch(); };
+  l.append(i, el("span", "", label));
+  parent.appendChild(l);
+  return l;
+}
+function btn(label, onclick, cls) {
+  const b = el("button", "btn " + (cls || ""), label); b.type = "button"; b.onclick = onclick; return b;
+}
+function secretTag(name) {
+  const src = S.secrets[name];
+  if (src === "keyring") return el("span", "tag ok", L.set_secret_keyring);
+  if (src === "env") return el("span", "tag info", L.set_secret_env);
+  return el("span", "tag bad", L.set_secret_missing);
+}
+async function refreshSecrets(names) {
+  const r = await api("/api/secrets", {names});
+  if (r.ok) Object.assign(S.secrets, r.data.secrets);
+}
+// A variable name with its status and a field to store its value in the keyring.
+// The value goes to the server once and is never shown again.
+function secretBox(parent, getName) {
+  const box = el("div", "secret");
+  let pending = 0;
+  const draw = async () => {
+    const name = getName(), ticket = ++pending;
+    if (name && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !(name in S.secrets)) await refreshSecrets([name]);
+    if (ticket !== pending) return;  // a newer draw is running
+    box.textContent = "";
+    if (!name) return;
+    box.appendChild(el("span", "mono", name));
+    box.appendChild(secretTag(name));
+    if (!S.keyring) return;
+    const i = el("input"); i.type = "password"; i.placeholder = L.set_secret_placeholder; i.autocomplete = "new-password";
+    const store = btn(L.set_secret_store, async () => {
+      const r = await api("/api/secret", {name, value: i.value});
+      if (r.ok) { S.secrets[name] = r.data.source; i.value = ""; draw(); }
+      else status(r.error, "bad");
+    });
+    box.append(i, store);
+  };
+  draw();
+  parent.appendChild(box);
+  return draw;
+}
+function testRow(parent, label, run) {
+  const row = el("div", "sub row");
+  const res = el("span", "result");
+  const b = btn(label, async () => {
+    b.disabled = true; res.className = "result"; res.textContent = L.set_testing;
+    try {
+      const [ok, message] = await run();
+      res.className = "result " + (ok ? "ok" : "bad"); res.textContent = message;
+    } finally { b.disabled = false; }
+  });
+  row.append(b, res);
+  parent.appendChild(row);
+}
+function keyringHint(c) { c.appendChild(el("p", "hint", S.keyring ? L.set_secret_help : L.set_no_keyring)); }
+
+function tabLLM(c) {
+  const llm = cfg.llm;
+  const s = section(c, L.set_tab_llm);
+  const f = fields(s);
+  field(f, L.set_model, text(llm, "model", {placeholder: "deepseek/deepseek-chat"}), L.set_model_help, true);
+  field(f, L.set_api_base, text(llm, "api_base", {nullable: true, placeholder: "http://localhost:11434"}), L.set_api_base_help, true);
+  let redraw = () => {};
+  const keyField = field(f, L.set_api_key_env, text(llm, "api_key_env", {nullable: true, onchange: () => redraw()}), null, true);
+  redraw = secretBox(keyField, () => llm.api_key_env);
+  field(f, L.set_temperature, text(llm, "temperature", {type: "number"}));
+  field(f, L.set_max_tokens, text(llm, "max_tokens", {type: "number"}));
+  field(f, L.set_timeout, text(llm, "timeout_s", {type: "number"}));
+  const opts = el("div", "sub"); check(opts, llm, "force_unknown_model", L.set_force_unknown); s.appendChild(opts);
+  testRow(s, L.set_test_llm, async () => {
+    const r = await api("/api/test/llm", {llm});
+    const d = r.data;
+    if (!d.ok) return [false, d.error || r.error];
+    return [true, fmt(L.set_test_ok_llm, {answer: d.answer}) + (d.function_calling ? "" : " " + L.set_fc_missing)];
+  });
+  keyringHint(c);
+}
+
+const MODES = () => [["read_only", L.set_mode_read_only], ["supervised", L.set_mode_supervised], ["autonomous", L.set_mode_autonomous]];
+function newServer() {
+  let n = cfg.mcp_servers.length + 1;
+  while (cfg.mcp_servers.some((x) => x.id === "vtom_" + n)) n++;
+  return {id: "vtom_" + n, label: "VTOM " + n, transport: "http", url: "http://", headers_env: {},
+    verify_tls: true, command: null, env_passthrough: [], mode: "read_only", enabled: true, dashboard: []};
+}
+function headersEditor(g, srv) {
+  const h = el("div", "field full");
+  h.appendChild(el("span", "", L.set_headers));
+  const entries = Object.entries(srv.headers_env || {});
+  const sync = () => { srv.headers_env = Object.fromEntries(entries.filter(([k]) => k)); touch(); };
+  entries.forEach((entry, i) => {
+    const row = el("div", "row");
+    const name = el("input"); name.type = "text"; name.value = entry[0]; name.placeholder = "Authorization"; name.spellcheck = false;
+    const env = el("input"); env.type = "text"; env.value = entry[1]; env.placeholder = "HFV_VTOM_AUTH"; env.spellcheck = false;
+    let redraw = () => {};
+    name.oninput = () => { entry[0] = name.value; sync(); };
+    env.oninput = () => { entry[1] = env.value; sync(); redraw(); };
+    const del = btn("×", () => { entries.splice(i, 1); sync(); renderSettings(); }, "quiet icon");
+    del.setAttribute("aria-label", L.set_remove);
+    const f1 = el("label", "field"); f1.append(el("small", "", L.set_header_name), name);
+    const f2 = el("label", "field"); f2.append(el("small", "", L.set_header_env), env);
+    row.append(f1, f2, del);
+    h.appendChild(row);
+    redraw = secretBox(h, () => entry[1]);
+  });
+  const addBtn = btn(L.set_add_header, () => { entries.push(["Authorization", ""]); sync(); renderSettings(); }, "quiet");
+  addBtn.style.alignSelf = "flex-start";
+  h.appendChild(addBtn);
+  g.appendChild(h);
+}
+function tabServers(c) {
+  const top = section(c, L.set_tab_servers,
+    btn(L.set_add_server, () => { cfg.mcp_servers.push(newServer()); touch(); renderSettings(); }));
+  field(fields(top), L.set_default_server, select(cfg, "default_server",
+    [["", L.set_none], ...cfg.mcp_servers.map((x) => [x.id, x.label])]));
+  if (!cfg.mcp_servers.length) top.appendChild(el("p", "hint", L.set_no_servers));
+  cfg.mcp_servers.forEach((srv, index) => {
+    const remove = btn(L.set_remove, () => { cfg.mcp_servers.splice(index, 1); touch(); renderSettings(); }, "danger quiet");
+    const s = section(c, srv.label || srv.id, remove);
+    const g = fields(s);
+    field(g, L.set_label, text(srv, "label"));
+    field(g, L.set_id, text(srv, "id"));
+    field(g, L.set_mode, select(srv, "mode", MODES()));
+    field(g, L.set_transport, select(srv, "transport", [["http", "HTTP"], ["stdio", "stdio"]], () => renderSettings()));
+    if (srv.transport === "http") {
+      field(g, L.set_url, text(srv, "url", {placeholder: "http://host:3000/mcp"}), null, true);
+      headersEditor(g, srv);
+      const opts = el("div", "field full"); check(opts, srv, "verify_tls", L.set_verify_tls); g.appendChild(opts);
+    } else {
+      const ta = el("textarea"); ta.value = (srv.command || []).join("\n"); ta.spellcheck = false;
+      ta.oninput = () => { srv.command = ta.value.split("\n").map((x) => x.trim()).filter(Boolean); touch(); };
+      field(g, L.set_command, ta, null, true);
+      const pass = el("input"); pass.type = "text"; pass.value = (srv.env_passthrough || []).join(", ");
+      pass.oninput = () => { srv.env_passthrough = pass.value.split(",").map((x) => x.trim()).filter(Boolean); touch(); };
+      field(g, L.set_env_passthrough, pass, null, true);
+    }
+    const en = el("div", "sub"); check(en, srv, "enabled", L.set_enabled); s.appendChild(en);
+    testRow(s, L.set_test_server, async () => {
+      const r = await api("/api/test/server", {server: srv});
+      const d = r.data;
+      if (!d.ok) return [false, d.error || r.error];
+      return [true, fmt(L.set_test_ok_server, {profile: d.profile, tools: d.tools}) + (d.vtom_version ? ", VTOM " + d.vtom_version : "")];
+    });
+  });
+  keyringHint(c);
+}
+
+function tabDashboard(c) {
+  const s = section(c, L.set_tab_dashboard);
+  field(fields(s), L.set_refresh, text(cfg.dashboard, "refresh_s", {type: "number"}));
+  c.appendChild(el("div", "warning", L.set_w_warning));
+  if (!cfg.mcp_servers.length) { c.appendChild(el("p", "hint", L.set_no_servers)); return; }
+  for (const srv of cfg.mcp_servers) {
+    srv.dashboard = srv.dashboard || [];
+    const addW = btn(L.set_add_widget, () => {
+      let n = srv.dashboard.length + 1;
+      while (srv.dashboard.some((w) => w.id === "widget_" + n)) n++;
+      srv.dashboard.push({id: "widget_" + n, title: "Widget " + n, kind: "ratio", tool: "vtom_execute",
+        arguments: {code: "return { value: 0, total: 0 };"}, path: null, columns: [], ask: null, max_rows: 50});
+      touch(); renderSettings();
+    });
+    const box = section(c, fmt(L.set_widgets, {server: srv.label}), addW);
+    srv.dashboard.forEach((w, i) => {
+      const sub = el("div", i ? "sub" : "");
+      const head = el("div", "row");
+      head.style.alignItems = "center";
+      head.appendChild(el("b", "", w.title || w.id));
+      head.appendChild(el("span", "spacer"));
+      head.appendChild(btn(L.set_remove, () => { srv.dashboard.splice(i, 1); touch(); renderSettings(); }, "danger quiet"));
+      sub.appendChild(head);
+      const g = fields(sub);
+      field(g, L.set_w_title, text(w, "title"));
+      field(g, L.set_w_id, text(w, "id"));
+      field(g, L.set_w_kind, select(w, "kind", [["ratio", L.set_w_kind_ratio], ["counters", L.set_w_kind_counters], ["table", L.set_w_kind_table]], () => renderSettings()));
+      field(g, L.set_w_tool, text(w, "tool"));
+      const args = w.arguments || {};
+      const codeOnly = Object.keys(args).length === 1 && typeof args.code === "string";
+      const ta = el("textarea"); ta.spellcheck = false; ta.rows = 6;
+      ta.value = codeOnly ? args.code : JSON.stringify(args, null, 2);
+      ta.oninput = () => {
+        if (codeOnly) { w.arguments = {code: ta.value}; touch(); return; }
+        try { w.arguments = JSON.parse(ta.value || "{}"); ta.setCustomValidity(""); touch(); }
+        catch (e) { ta.setCustomValidity("JSON"); status(fmt(L.set_invalid_json, {widget: w.id}), "bad"); }
+      };
+      field(g, codeOnly ? L.set_w_code : L.set_w_arguments, ta, null, true);
+      field(g, L.set_w_path, text(w, "path", {nullable: true, placeholder: "result.items"}));
+      if (w.kind === "table") {
+        const cols = el("input"); cols.type = "text"; cols.value = (w.columns || []).join(", ");
+        cols.oninput = () => { w.columns = cols.value.split(",").map((x) => x.trim()).filter(Boolean); touch(); };
+        field(g, L.set_w_columns, cols);
+        field(g, L.set_w_ask, text(w, "ask", {nullable: true}), null, true);
+      }
+      box.appendChild(sub);
+    });
+  }
+}
+
+function tabSafety(c) {
+  const a = section(c, L.set_tab_safety);
+  const g = fields(a);
+  field(g, L.set_max_iter, text(cfg.agent, "max_tool_iterations", {type: "number"}));
+  field(g, L.set_max_result, text(cfg.agent, "max_tool_result_chars", {type: "number"}));
+  field(g, L.set_context, text(cfg.agent, "max_context_tokens", {type: "number", nullable: true}));
+  field(g, L.set_switch, select(cfg.agent, "on_server_switch", [["summary", L.set_switch_summary], ["clear", L.set_switch_clear]]));
+  const m = section(c, L.set_masking);
+  check(m, cfg.masking, "enabled", L.set_masking);
+  const builtin = el("div", "sub row");
+  builtin.style.alignItems = "center";
+  builtin.appendChild(el("span", "hint", L.set_builtin));
+  for (const name of ["ipv4", "ipv6", "email", "hostname_fqdn"]) {
+    const l = el("label", "check"), i = el("input");
+    i.type = "checkbox"; i.checked = cfg.masking.builtin.includes(name);
+    i.onchange = () => {
+      cfg.masking.builtin = cfg.masking.builtin.filter((x) => x !== name);
+      if (i.checked) cfg.masking.builtin.push(name);
+      touch();
+    };
+    l.append(i, el("span", "mono", name));
+    builtin.appendChild(l);
+  }
+  m.appendChild(builtin);
+  const rules = el("div", "sub");
+  rules.appendChild(el("div", "hint", L.set_custom_rules));
+  cfg.masking.custom.forEach((rule, i) => {
+    const row = el("div", "row");
+    const f1 = el("label", "field"); f1.append(el("small", "", L.set_rule_name), text(rule, "name"));
+    const f2 = el("label", "field"); f2.append(el("small", "", L.set_rule_pattern), text(rule, "pattern"));
+    const f3 = el("label", "field"); f3.append(el("small", "", L.set_rule_placeholder), text(rule, "placeholder"));
+    const del = btn("×", () => { cfg.masking.custom.splice(i, 1); touch(); renderSettings(); }, "quiet icon");
+    del.setAttribute("aria-label", L.set_remove);
+    row.append(f1, f2, f3, del);
+    rules.appendChild(row);
+  });
+  const addRule = btn(L.set_add_rule, () => { cfg.masking.custom.push({name: "rule", pattern: "", placeholder: "VALUE"}); touch(); renderSettings(); }, "quiet");
+  addRule.style.marginTop = "8px";
+  rules.appendChild(addRule);
+  m.appendChild(rules);
+  const au = section(c, L.set_audit);
+  check(au, cfg.audit, "enabled", L.set_audit);
+  const sub = el("div", "sub"); au.appendChild(sub);
+  const ag = fields(sub);
+  field(ag, L.set_audit_path, text(cfg.audit, "path"), null, true);
+  const opt = el("div", "field full"); check(opt, cfg.audit, "store_unmasked", L.set_store_unmasked); ag.appendChild(opt);
+}
+
+function tabInterface(c) {
+  const s = section(c, L.set_tab_interface);
+  const g = fields(s);
+  field(g, L.set_language, select(cfg.ui, "language", [["fr", "Français"], ["en", "English"]]));
+  const theme = el("div", "field");
+  theme.appendChild(el("span", "", L.set_theme));
+  const seg = el("div", "segmented");
+  for (const [value, label] of [["auto", L.set_theme_auto], ["light", L.set_theme_light], ["dark", L.set_theme_dark]]) {
+    const b = el("button", "", label); b.type = "button";
+    b.setAttribute("aria-pressed", String(currentTheme() === value));
+    b.onclick = () => { setTheme(value); renderSettings(); };
+    seg.appendChild(b);
+  }
+  theme.appendChild(seg);
+  g.appendChild(theme);
+  const opt = el("div", "sub"); check(opt, cfg.ui, "color", L.set_cli_color); s.appendChild(opt);
+}
+
+function tabYaml(c) {
+  c.appendChild(el("p", "hint", L.set_yaml_help));
+  const ta = el("textarea"); ta.id = "yaml"; ta.spellcheck = false;
+  ta.value = S.yaml;
+  ta.oninput = () => { S.yaml = ta.value; touch(); };
+  c.appendChild(ta);
+}
+
+$("set-save").onclick = async () => {
+  const save = $("set-save");
+  save.disabled = true; status(L.set_saving);
+  const r = await api("/api/settings", tab === "yaml" ? {yaml: S.yaml} : {config: cfg});
+  save.disabled = false;
+  if (!r.ok) { status(r.error, "bad"); return; }
+  dirty = false;
+  status(r.data.error || L.set_saved, r.data.error ? "bad" : "good");
+  // The server then publishes "reload": the page reloads with the new state and language.
+};
+window.addEventListener("beforeunload", (e) => { if (dirty) e.preventDefault(); });
+
 connect();
 input.focus();
 </script>

@@ -8,29 +8,53 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
+import re
 import secrets
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from importlib import resources
+from pathlib import Path
 from typing import Any
 
 from markdown_it import MarkdownIt
+from pydantic import ValidationError
 from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import dashboard
+from . import dashboard, secret_store
 from .agent import Session
+from .config import (
+    HarnessConfig,
+    LLMConfig,
+    dump_config,
+    load_yaml,
+    parse_config,
+    write_config,
+)
 from .contract import CODE_MODE
 from .errors import HarnessError, NoServerError
 from .guards import is_production
-from .i18n import Messages
-from .mcp_manager import ServerStatus
+from .i18n import EN, Messages
+from .llm import LLMClient
+from .mcp_manager import MCPManager, ServerStatus
 from .report import default_filename
 
 KEEPALIVE_S = 15.0
+TEMPLATE = HarnessConfig.model_validate(
+    {"llm": {"model": "", "api_key_env": "HFV_LLM_API_KEY"}, "mcp_servers": []}
+)
+"""Values of a new configuration in the settings page."""
+ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+class SetupRequiredError(HarnessError):
+    """The web interface has no valid configuration yet."""
+
+
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 
 _markdown = MarkdownIt("commonmark", {"html": False}).enable("table")
@@ -45,8 +69,14 @@ def render_markdown(text: str) -> str:
 class WebState:
     """Shared state between the HTTP handlers and the running agent turn."""
 
-    session: Session
+    session: Session | None
+    """None until a valid configuration is loaded (setup mode)."""
     messages: Messages
+    config_path: Path | None = None
+    """Configuration file edited by the settings page."""
+    setup_error: str | None = None
+    """Why no session could be opened."""
+    force: bool = False
     token: str = field(default_factory=lambda: secrets.token_urlsafe(24))
     transcript: list[dict[str, Any]] = field(default_factory=list)
     subscribers: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set)
@@ -63,6 +93,13 @@ class WebState:
     _widget_errors: dict[str, str] = field(default_factory=dict)
 
     @property
+    def live(self) -> Session:
+        """The open session. Raise SetupRequiredError in setup mode."""
+        if self.session is None:
+            raise SetupRequiredError(self.setup_error or "no configuration")
+        return self.session
+
+    @property
     def busy(self) -> bool:
         return self.switching or (self.turn is not None and not self.turn.done())
 
@@ -77,11 +114,20 @@ class WebState:
 
     def snapshot(self) -> dict[str, Any]:
         """Current state of servers, active server and usage."""
-        mcp = self.session.mcp
         active = None
+        servers: list[dict[str, Any]] = []
+        if self.session is None:
+            return {
+                "type": "state",
+                "servers": servers,
+                "active": None,
+                "busy": False,
+                "usage": "",
+                "setup_error": self.setup_error or "no configuration",
+            }
+        mcp = self.session.mcp
         with contextlib.suppress(NoServerError):
             active = mcp.active.config.id
-        servers = []
         for sid, state in mcp.servers.items():
             cfg = state.config
             servers.append(
@@ -105,6 +151,7 @@ class WebState:
             "active": active,
             "busy": self.busy,
             "usage": self.usage_text(),
+            "setup_error": None,
         }
 
     # -- dashboard (SPEC §10.5) ---------------------------------------------------
@@ -116,7 +163,7 @@ class WebState:
             "widgets": self.widgets,
             "updated": self.dashboard_updated,
             "loading": self.dashboard_loading,
-            "refresh_s": self.session.config.dashboard.refresh_s,
+            "refresh_s": self._refresh_s(),
         }
 
     def start_dashboard(self) -> None:
@@ -139,12 +186,17 @@ class WebState:
             except Exception as exc:  # keep the loop alive
                 self.publish({"type": "notice", "text": f"dashboard: {exc}"}, keep=False)
             with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(
-                    self._dashboard_wakeup.wait(), self.session.config.dashboard.refresh_s
-                )
+                await asyncio.wait_for(self._dashboard_wakeup.wait(), self._refresh_s())
+
+    def _refresh_s(self) -> int:
+        return self.session.config.dashboard.refresh_s if self.session else 60
 
     async def refresh_dashboard(self) -> None:
         """Run the widgets of the active server and publish the results."""
+        if self.session is None:
+            self.widgets, self.dashboard_server = [], None
+            self.publish(self.dashboard_event(), keep=False)
+            return
         mcp = self.session.mcp
         server_id = mcp.active.config.id if mcp.has_active else None
         if server_id != self.dashboard_server:
@@ -170,12 +222,13 @@ class WebState:
 
     def _audit_widget_errors(self, server_id: str, results: list[dashboard.WidgetResult]) -> None:
         """Write an audit record when the error of a widget appears or changes."""
-        state = self.session.mcp.servers[server_id]
+        session = self.live
+        state = session.mcp.servers[server_id]
         for result in results:
             key = f"{server_id}/{result.id}"
             previous = self._widget_errors.get(key)
             if result.error and result.error != previous:
-                self.session.audit.write(
+                session.audit.write(
                     "dashboard_error",
                     server_id=server_id,
                     server_mode=state.config.mode.value,
@@ -188,7 +241,7 @@ class WebState:
                 self._widget_errors.pop(key, None)
 
     def usage_text(self) -> str:
-        return self.session.agent.usage.text(self.messages)
+        return self.live.agent.usage.text(self.messages)
 
     # -- agent callbacks --------------------------------------------------------
 
@@ -242,7 +295,7 @@ class WebState:
 
     async def _run_turn(self, text: str) -> None:
         try:
-            answer = await self.session.agent.run(text)
+            answer = await self.live.agent.run(text)
             self.publish({"type": "answer", "html": render_markdown(answer)})
         except asyncio.CancelledError:
             self.publish({"type": "notice", "text": self.messages("interrupted")})
@@ -263,7 +316,7 @@ class WebState:
             self.turn.cancel()
 
     async def use_server(self, server_id: str) -> None:
-        mcp = self.session.mcp
+        mcp = self.live.mcp
         state = mcp.servers.get(server_id)
         if state is None:
             raise NoServerError(f"unknown or disabled server: {server_id}")
@@ -272,7 +325,7 @@ class WebState:
         self.switching = True
         self.publish(self.snapshot(), keep=False)
         try:
-            result = await self.session.agent.switch_server(server_id)
+            result = await self.live.agent.switch_server(server_id)
         finally:
             self.switching = False
         self.transcript.clear()
@@ -291,8 +344,48 @@ class WebState:
             )
         self.wake_dashboard()
 
+    # -- session lifecycle (settings page) -----------------------------------------
+
+    async def open_session(self, config: HarnessConfig, server: str | None = None) -> None:
+        """Open a session. On failure, stay in setup mode with the reason."""
+        self.messages = Messages(config.ui.language)
+        secret_store.load_into_environ(config.required_env_vars())
+        try:
+            session = await Session.open(
+                config, approve=self.approve, force=self.force or config.llm.force_unknown_model
+            )
+        except HarnessError as exc:
+            self.session, self.setup_error = None, str(exc)
+            return
+        self.session, self.setup_error = session, None
+        session.agent.on_tool = self.on_tool
+        session.agent.on_notice = self.on_notice
+        online = [
+            sid for sid, st in session.mcp.servers.items() if st.status is ServerStatus.ONLINE
+        ]
+        wanted = server or config.default_server or (online[0] if len(online) == 1 else None)
+        if wanted is not None:
+            with contextlib.suppress(NoServerError):
+                await session.agent.switch_server(wanted)
+
+    async def close_session(self) -> None:
+        self.cancel_turn()
+        if self.session is not None:
+            session, self.session = self.session, None
+            await session.close()
+
+    async def reload(self, config: HarnessConfig) -> None:
+        """Apply a new configuration: close the session and open a new one."""
+        await self.close_session()
+        self.transcript.clear()
+        self.widgets, self.dashboard_server, self._widget_errors = [], None, {}
+        await self.open_session(config)
+        # The page reloads to get labels in the new language and the new state.
+        self.publish({"type": "reload"}, keep=False)
+        self.wake_dashboard()
+
     def clear(self) -> None:
-        self.session.agent.reset()
+        self.live.agent.reset()
         self.transcript.clear()
         self.publish({"type": "clear"}, keep=False)
         self.publish({"type": "notice", "text": self.messages("cleared")})
@@ -379,6 +472,9 @@ def create_app(state: WebState, *, port: int) -> Starlette:
 
         async def stream() -> AsyncIterator[str]:
             labels = {key: state.messages(key) for key in UI_KEYS}
+            labels.update(
+                {k: state.messages(k) for k in EN if k.startswith(("set_", "web_", "dash_"))}
+            )
             first = [
                 {"type": "hello", "labels": labels, "language": state.messages.language},
                 state.snapshot(),
@@ -422,7 +518,9 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         if state.busy:
             return JSONResponse({"error": state.messages("web_busy")}, status_code=409)
         try:
-            state.session.mcp.active  # noqa: B018 - raises if no server is active
+            state.live.mcp.active  # noqa: B018 - raises if no server is active
+        except SetupRequiredError:
+            return JSONResponse({"error": state.messages("web_setup")}, status_code=409)
         except NoServerError:
             return JSONResponse({"error": state.messages("web_no_server")}, status_code=409)
         state.start_turn(text)
@@ -451,6 +549,8 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         if refused is not None:
             return refused
         masked = request.query_params.get("masked") == "1"
+        if state.session is None:
+            return JSONResponse({"error": state.messages("web_setup")}, status_code=409)
         text = state.session.report(state.messages, masked=masked)
         state.session.audit.write("report_export", file=None, masked=masked)
         return Response(
@@ -469,6 +569,137 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         state.wake_dashboard()
         return JSONResponse({"ok": True})
 
+    # -- settings (SPEC §10.6) ------------------------------------------------------
+
+    def secret_status(names: list[str]) -> dict[str, str | None]:
+        return {n: secret_store.source(n) for n in names if ENV_NAME_RE.match(n)}
+
+    async def settings_get(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        path = state.config_path
+        text = path.read_text(encoding="utf-8") if path and path.is_file() else ""
+        config = state.session.config if state.session else None
+        if config is None and text:
+            with contextlib.suppress(HarnessError):
+                config = parse_config(load_yaml(text))
+        return JSONResponse(
+            {
+                "path": str(path) if path else "",
+                "exists": bool(path and path.is_file()),
+                "yaml": text,
+                "config": config.model_dump(mode="json") if config else None,
+                "error": state.setup_error,
+                "keyring": secret_store.available(),
+                "secrets": secret_status(config.required_env_vars() if config else []),
+                "template": TEMPLATE.model_dump(mode="json"),
+            }
+        )
+
+    async def settings_save(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        if state.busy:
+            return JSONResponse({"error": state.messages("web_busy")}, status_code=409)
+        if state.config_path is None:
+            return JSONResponse({"error": "no configuration path"}, status_code=409)
+        data = await body(request)
+        try:
+            if isinstance(data.get("yaml"), str):
+                text = data["yaml"]
+                config = parse_config(load_yaml(text))
+            else:
+                config = parse_config(data.get("config"))
+                text = dump_config(config)
+        except HarnessError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=400)
+        try:
+            write_config(state.config_path, text)
+        except OSError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        await state.reload(config)
+        return JSONResponse({"ok": True, "error": state.setup_error})
+
+    async def secret_set(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        name = str(data.get("name", ""))
+        if not ENV_NAME_RE.match(name):
+            return JSONResponse({"error": "invalid variable name"}, status_code=400)
+        try:
+            secret_store.set_secret(name, str(data.get("value", "")))
+        except RuntimeError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=409)
+        return JSONResponse({"ok": True, "source": secret_store.source(name)})
+
+    async def secret_status_post(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        names = (await body(request)).get("names")
+        names = [str(n) for n in names] if isinstance(names, list) else []
+        return JSONResponse({"secrets": secret_status(names)})
+
+    async def test_llm(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        try:
+            llm_config = LLMConfig.model_validate((await body(request)).get("llm"))
+        except ValidationError as exc:
+            return JSONResponse({"ok": False, "error": _first_error(exc)})
+        if llm_config.api_key_env:
+            secret_store.load_into_environ([llm_config.api_key_env])
+            if llm_config.api_key_env not in os.environ:
+                missing = f"missing secret: {llm_config.api_key_env}"
+                return JSONResponse({"ok": False, "error": missing})
+        client = LLMClient(llm_config)
+        declared = not client.check_function_calling(force=True)
+        try:
+            reply = await client.complete(
+                [{"role": "user", "content": "Reply with the single word OK."}], []
+            )
+        except HarnessError as exc:
+            return JSONResponse({"ok": False, "error": str(exc), "function_calling": declared})
+        return JSONResponse(
+            {"ok": True, "function_calling": declared, "answer": (reply.text or "")[:200]}
+        )
+
+    async def test_server(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        server = (await body(request)).get("server")
+        try:
+            config = parse_config({"llm": {"model": "test"}, "mcp_servers": [server]})
+        except HarnessError as exc:
+            return JSONResponse({"ok": False, "error": str(exc)})
+        server_config = config.mcp_servers[0]
+        secret_store.load_into_environ(config.required_env_vars())
+        missing = [n for n in config.required_env_vars() if n not in os.environ]
+        if missing:
+            return JSONResponse({"ok": False, "error": f"missing secret: {', '.join(missing)}"})
+        mcp = MCPManager(config, retry_interval_s=None)
+        try:
+            await mcp.connect_all()
+            st = mcp.servers[server_config.id]
+            return JSONResponse(
+                {
+                    "ok": st.status is ServerStatus.ONLINE,
+                    "status": st.status.value,
+                    "error": st.reason,
+                    "profile": st.profile.name if st.profile else "",
+                    "tools": len(st.discovered_tools),
+                    "vtom_version": st.vtom_version or "",
+                }
+            )
+        finally:
+            await mcp.close()
+
     async def command(request: Request) -> Response:
         refused = guard(request)
         if refused is not None:
@@ -484,6 +715,8 @@ def create_app(state: WebState, *, port: int) -> Starlette:
                 state.clear()
             else:
                 return JSONResponse({"error": "unknown command"}, status_code=400)
+        except SetupRequiredError:
+            return JSONResponse({"error": state.messages("web_setup")}, status_code=409)
         except HarnessError as exc:
             state.publish(state.snapshot(), keep=False)
             return JSONResponse({"error": str(exc)}, status_code=409)
@@ -500,8 +733,19 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             Route("/api/command", command, methods=["POST"]),
             Route("/api/export", export),
             Route("/api/dashboard/refresh", refresh, methods=["POST"]),
+            Route("/api/settings", settings_get),
+            Route("/api/settings", settings_save, methods=["POST"]),
+            Route("/api/secret", secret_set, methods=["POST"]),
+            Route("/api/secrets", secret_status_post, methods=["POST"]),
+            Route("/api/test/llm", test_llm, methods=["POST"]),
+            Route("/api/test/server", test_server, methods=["POST"]),
         ]
     )
+
+
+def _first_error(exc: ValidationError) -> str:
+    first = exc.errors()[0]
+    return f"{'.'.join(str(p) for p in first['loc'])}: {first['msg']}"
 
 
 def _sse(event: dict[str, Any]) -> str:

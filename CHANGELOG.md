@@ -10,6 +10,10 @@ The project uses [Semantic Versioning](https://semver.org/).
 
 - Web dashboard next to the chat in `hfv web`: server health card and widgets (`ratio`, `counters`, `table`) defined per server in the configuration file, automatic refresh (`dashboard.refresh_s`), click on a table row to ask the assistant.
 - `hfv dashboard`: run the widgets of a server once in the terminal.
+- Settings panel in `hfv web`: edit the whole configuration (model, servers, headers, widgets, safety, interface, YAML), test the model and each server, save and apply without a restart. The previous file is kept as `.bak`.
+- Secret values in the operating-system keyring (`keyring` package). The configuration file still holds only variable names.
+- `hfv web` starts without a configuration file, in setup mode.
+- Light, dark and automatic theme; new web design.
 
 ## [0.1.0] - 2026-12-12
 
