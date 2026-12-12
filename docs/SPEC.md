@@ -135,7 +135,7 @@ mcp_servers:
 default_server: vtom_test               # optional
 
 agent:
-  max_tool_iterations: 10
+  max_tool_iterations: 25
   max_tool_result_chars: 20000
   max_context_tokens: null              # null: computed from the model (§9.1)
   on_server_switch: summary             # summary or clear (§5.2)
@@ -509,6 +509,7 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 - One user and one conversation. A page reload shows the conversation again.
 - Events go to the page with Server-Sent Events. Actions use `POST` with JSON.
 - Answers are converted from Markdown to HTML on the server, with raw HTML disabled.
+- The chat shows the questions, the answers, the approvals, the notices and the errors. Tool calls are hidden: a line under the question counts them while the answer runs. A browser preference (`localStorage`, **Settings > Interface**) shows them again.
 - Approval (§6.2) uses two buttons: approve once, deny. **Stop** cancels the answer and denies a pending approval.
 - The page uses no external resource (no CDN). It works without Internet access.
 - **Export** downloads the session report (§9.3) from `GET /api/export` (token required).

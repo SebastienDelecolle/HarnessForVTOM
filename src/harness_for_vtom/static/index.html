@@ -276,7 +276,8 @@
   .approval pre { white-space: pre-wrap; margin: 4px 0; background: var(--surface); border-radius: 8px; padding: 8px 10px; font: 12.5px/1.45 var(--mono); }
   .approval .actions { display: flex; gap: 8px; margin-top: 12px; }
   .approval .result { margin-top: 8px; font-weight: 600; font-size: 13px; }
-  .thinking { display: flex; gap: 4px; padding: 4px 0; }
+  .thinking { display: flex; gap: 4px; padding: 4px 0; align-items: center; }
+  .thinking-text { margin-left: 8px; color: var(--muted); font-size: 12.5px; }
   .thinking i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); animation: blink 1.2s infinite; }
   .thinking i:nth-child(2) { animation-delay: .2s; } .thinking i:nth-child(3) { animation-delay: .4s; }
   @keyframes blink { 0%, 80%, 100% { opacity: .25; } 40% { opacity: 1; } }
@@ -505,6 +506,12 @@ $("theme").onclick = () => {
 };
 
 // -- state and chat -------------------------------------------------------------------
+let toolCount = 0;
+function showTools() { return localStorage.getItem("hfv-tools") === "show"; }
+function updateThinking() {
+  const t = thinking && thinking.querySelector(".thinking-text");
+  if (t) t.textContent = toolCount ? fmt(L.web_working, {count: toolCount}) : "";
+}
 function setBusy(value) {
   busy = value;
   $("send").hidden = value; $("stop").hidden = !value;
@@ -512,8 +519,9 @@ function setBusy(value) {
   input.disabled = !!setupError; $("send").disabled = !!setupError;
   if (value && !thinking) {
     thinking = el("div", "thinking");
-    thinking.append(el("i"), el("i"), el("i"));
+    thinking.append(el("i"), el("i"), el("i"), el("span", "thinking-text"));
     log.appendChild(thinking);
+    updateThinking();
     scroll.scrollTop = scroll.scrollHeight;
   } else if (!value && thinking) {
     thinking.remove(); thinking = null;
@@ -847,7 +855,7 @@ function handle(ev) {
     case "dashboard": dash = ev; renderDash(); break;
     case "reload": location.reload(); break;
     case "clear": log.textContent = ""; thinking = null; setBusy(busy); break;
-    case "user": add(el("div", "msg user", ev.text)); break;
+    case "user": toolCount = 0; add(el("div", "msg user", ev.text)); break;
     case "answer": {
       const d = el("div", "msg answer");
       d.innerHTML = ev.html;  // rendered by the server with raw HTML disabled
@@ -856,6 +864,9 @@ function handle(ev) {
       break;
     }
     case "tool": {
+      toolCount++;
+      updateThinking();
+      if (!showTools()) break;  // by default the chat shows only the answers
       const d = el("div", "tool");
       d.append(el("span", "mono", ev.tool), el("span", ev.outcome, ev.outcome_text));
       if (ev.detail) d.append(el("span", "", ev.detail));
@@ -1402,6 +1413,13 @@ function tabInterface(c) {
   theme.appendChild(seg);
   g.appendChild(theme);
   const opt = el("div", "sub"); check(opt, cfg.ui, "color", L.set_cli_color); s.appendChild(opt);
+  // Browser preference, like the theme: not in the configuration file.
+  const tools = el("label", "check"), ti = el("input");
+  ti.type = "checkbox"; ti.checked = showTools();
+  ti.onchange = () => localStorage.setItem("hfv-tools", ti.checked ? "show" : "hide");
+  tools.append(ti, el("span", "", L.set_show_tools));
+  tools.style.marginTop = "10px";
+  opt.appendChild(tools);
 }
 
 function tabYaml(c) {
