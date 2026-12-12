@@ -6,6 +6,10 @@ The project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-12
+
+Operations release: a dashboard next to the chat, settings in the web page, alerts, trends, job search and job analysis.
+
 ### Added
 
 - Web dashboard next to the chat in `hfv web`: server health card and widgets (`ratio`, `counters`, `table`) defined per server in the configuration file, automatic refresh (`dashboard.refresh_s`), click on a table row to ask the assistant.
@@ -15,10 +19,8 @@ The project uses [Semantic Versioning](https://semver.org/).
 - `hfv web` starts without a configuration file, in setup mode.
 - Light, dark and automatic theme; new web design.
 - Recommended dashboard widgets (engines, agents, jobs per status, jobs in error, jobs running). The assistant writes and tests each query from the VTOM API of a Code Mode server. **Write with the assistant** and **Test the widget** buttons for each widget.
-
 - Detail on click: engines, agents and jobs per status open the list of their objects, filtered by the clicked status. A row click asks the assistant.
 - New job lists for jobs in error and jobs running: job name, time, environment and application chips, coloured status edge.
-
 - The web chat shows only the answers. A line shows the number of VTOM calls while the assistant works. **Settings > Interface** shows the tool calls again.
 - Resizable chat in `hfv web`: drag its left edge (or use the arrow keys on it). The browser keeps the width. Double-click: default width. The dashboard grid follows its own width.
 - Dashboard alerts: new job in error, engine or agent down, more errors per status. Bell with unread count, count in the tab title, desktop notifications, new rows marked **new**. Audit event `dashboard_alert`.
@@ -57,5 +59,6 @@ First public release.
 - English and French interface (`ui.language`).
 - CI on Linux and Windows, Python 3.11 and 3.13, secret scan, release build on GitHub.
 
-[Unreleased]: https://github.com/SebastienDelecolle/HarnessForVTOM/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/SebastienDelecolle/HarnessForVTOM/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/SebastienDelecolle/HarnessForVTOM/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/SebastienDelecolle/HarnessForVTOM/releases/tag/v0.1.0

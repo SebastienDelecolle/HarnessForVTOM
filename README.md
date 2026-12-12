@@ -57,10 +57,10 @@ With pipx and an existing Python 3.11+: `pipx install git+https://github.com/Seb
 
 ### Fixed version
 
-The `main` branch gets every change. To install one tagged version, for example `v0.1.0`:
+The `main` branch gets every change. To install one tagged version, for example `v0.2.0`:
 
 ```bash
-uv tool install --python 3.12 --reinstall git+https://github.com/SebastienDelecolle/HarnessForVTOM@v0.1.0
+uv tool install --python 3.12 --reinstall git+https://github.com/SebastienDelecolle/HarnessForVTOM@v0.2.0
 ```
 
 Release notes: [CHANGELOG.md](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/CHANGELOG.md).

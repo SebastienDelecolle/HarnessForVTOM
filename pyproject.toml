@@ -1,6 +1,6 @@
 [project]
 name = "harness-for-vtom"
-version = "0.1.0"
+version = "0.2.0"
 description = "LLM-agnostic CLI agent for VTOM operators, connected to VTOM MCP servers. Not affiliated with Absyss."
 readme = "README.md"
 license = "Apache-2.0"

@@ -53,10 +53,10 @@ uv tool uninstall harness-for-vtom
 
 ### Version figée
 
-La branche `main` reçoit chaque changement. Pour installer une version étiquetée, par exemple `v0.1.0` :
+La branche `main` reçoit chaque changement. Pour installer une version étiquetée, par exemple `v0.2.0` :
 
 ```bash
-uv tool install --python 3.12 --reinstall git+https://github.com/SebastienDelecolle/HarnessForVTOM@v0.1.0
+uv tool install --python 3.12 --reinstall git+https://github.com/SebastienDelecolle/HarnessForVTOM@v0.2.0
 ```
 
 Notes de version : [CHANGELOG.md](CHANGELOG.md) (en anglais).
