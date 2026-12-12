@@ -41,6 +41,7 @@ mcp_servers:
             return jobs.map(j => ({ env: j.environment, app: j.application, job: j.name, status: j.status }));
         columns: [env, app, job, status]
         ask: "Why is job {job} of application {app} in {env} in error?"
+        alert: true                     # bell and notification when a new row appears
 
   - id: vtom_prod
     label: "VTOM Production"

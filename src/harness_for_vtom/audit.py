@@ -21,6 +21,7 @@ Event = Literal[
     "report_export",
     "dashboard_error",
     "widget_build",
+    "dashboard_alert",
     "error",
     "session_end",
 ]

@@ -267,3 +267,40 @@ async def test_detail_endpoint(tmp_path: Path) -> None:
         assert r.status_code == 404
         r = await client.post("/api/dashboard/detail", json={"widget": "nope"})
         assert r.status_code == 404
+
+
+async def test_web_alerts(tmp_path: Path) -> None:
+    widgets = [
+        {
+            "id": "errors",
+            "title": "Jobs en erreur",
+            "kind": "table",
+            "tool": "vtom_execute",
+            "arguments": {"code": "alert_rows"},
+            "alert": True,
+        }
+    ]
+    config = _config(tmp_path, widgets)
+
+    class AlertMCP(DashMCP):
+        answers: ClassVar[dict[str, str]] = {"alert_rows": '[{"job": "A", "env": "PROD"}]'}
+
+    mcp = AlertMCP(config)
+    llm = ScriptedLLM()
+    audit = AuditLog(config.audit, model=llm.model)
+    agent = Agent(config, llm, mcp, Masker.from_config(config.masking), audit, None)  # type: ignore[arg-type]
+    session = Session(config, llm, mcp, audit, agent, False)  # type: ignore[arg-type]
+    mcp.use("vtom_prod")
+    state = WebState(session=session, messages=Messages("fr"))
+    seen: list[dict[str, Any]] = []
+    queue: Any = type("Q", (), {"put_nowait": staticmethod(seen.append)})()
+    state.subscribers.add(queue)
+    await state.refresh_dashboard()
+    assert state.alerts == [] and state.widgets[0]["new_rows"] == []
+    AlertMCP.answers = {"alert_rows": '[{"job": "A", "env": "PROD"}, {"job": "B", "env": "PROD"}]'}
+    await state.refresh_dashboard()
+    assert state.widgets[0]["new_rows"] == [1]
+    assert [a["text"] for a in state.alerts] == ["Jobs en erreur : 1 nouveau(x) : PROD/B"]
+    assert any(e["type"] == "alert" for e in seen)
+    assert state.dashboard_event()["alerts"] == state.alerts
+    assert [r["event"] for r in _audit(tmp_path)].count("dashboard_alert") == 1

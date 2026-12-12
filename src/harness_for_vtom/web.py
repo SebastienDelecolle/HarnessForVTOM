@@ -25,7 +25,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route
 
-from . import dashboard, secret_store, widget_builder
+from . import alerts, dashboard, secret_store, widget_builder
 from .agent import Session
 from .audit import AuditLog
 from .config import (
@@ -51,6 +51,7 @@ TEMPLATE = HarnessConfig.model_validate(
     {"llm": {"model": "", "api_key_env": "HFV_LLM_API_KEY"}, "mcp_servers": []}
 )
 """Values of a new configuration in the settings page."""
+MAX_ALERTS = 50
 ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
@@ -94,6 +95,10 @@ class WebState:
     _dashboard_task: asyncio.Task[None] | None = None
     _dashboard_wakeup: asyncio.Event = field(default_factory=asyncio.Event)
     _widget_errors: dict[str, str] = field(default_factory=dict)
+    alerts: list[dict[str, Any]] = field(default_factory=list)
+    """Last alerts, newest last (SPEC §10.8)."""
+    _baseline: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """Last good result of each widget of the dashboard server, to detect changes."""
 
     @property
     def live(self) -> Session:
@@ -167,6 +172,7 @@ class WebState:
             "updated": self.dashboard_updated,
             "loading": self.dashboard_loading,
             "refresh_s": self._refresh_s(),
+            "alerts": self.alerts,
         }
 
     def start_dashboard(self) -> None:
@@ -205,6 +211,7 @@ class WebState:
         if server_id != self.dashboard_server:
             self.widgets = []
             self.dashboard_updated = ""
+            self._baseline = {}  # a new server: its first refresh is the baseline
         self.dashboard_server = server_id
         if server_id is None or not mcp.servers[server_id].config.dashboard:
             self.widgets = []
@@ -224,7 +231,7 @@ class WebState:
                     return  # the server changed during the refresh
                 # Show each widget as soon as its result arrives.
                 results.append(result)
-                current[result.id] = result.to_dict()
+                current[result.id] = self._check_alerts(server_id, widget, result.to_dict())
                 self.widgets = sorted(
                     (w for w in current.values() if w["id"] in order),
                     key=lambda w: order[w["id"]],
@@ -237,6 +244,31 @@ class WebState:
                     self._audit_widget_errors(server_id, results)
                     self.dashboard_updated = max(r.updated for r in results)
                 self.publish(self.dashboard_event(), keep=False)
+
+    def _check_alerts(
+        self, server_id: str, widget: WidgetConfig, result: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Compare with the previous result, publish alerts, mark the new rows."""
+        found, new_rows = alerts.compare(
+            widget, self._baseline.get(widget.id), result, self.messages, server_id
+        )
+        if result.get("ok"):
+            self._baseline[widget.id] = result
+        result["new_rows"] = new_rows
+        session = self.live
+        mode = session.mcp.servers[server_id].config.mode.value
+        for alert in found:
+            event = alert.to_dict()
+            self.alerts = [*self.alerts, event][-MAX_ALERTS:]
+            session.audit.write(
+                "dashboard_alert",
+                server_id=server_id,
+                server_mode=mode,
+                widget=alert.widget,
+                text=alert.text,
+            )
+            self.publish({"type": "alert", **event}, keep=False)
+        return result
 
     def _audit_widget_errors(self, server_id: str, results: list[dashboard.WidgetResult]) -> None:
         """Write an audit record when the error of a widget appears or changes."""

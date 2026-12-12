@@ -241,6 +241,34 @@
   .head-badge.bad { color: var(--bad); background: var(--bad-soft); } .head-badge.run { color: var(--run); background: var(--accent-soft); }
   .head-badge.none { color: var(--muted); background: var(--surface-2); }
 
+  /* Alerts */
+  .bell { position: relative; }
+  .bell .badge {
+    position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+    background: var(--bad); color: #fff; font: 700 10.5px/16px var(--font); text-align: center; font-variant-numeric: tabular-nums;
+  }
+  .bell.ring svg { animation: ring .6s ease-in-out 2; transform-origin: 50% 10%; }
+  @keyframes ring { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(14deg); } 75% { transform: rotate(-14deg); } }
+  .alerts-pop {
+    position: fixed; top: 60px; right: 16px; width: min(420px, calc(100% - 32px)); max-height: min(560px, calc(100% - 80px));
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; z-index: 15;
+    box-shadow: 0 16px 48px rgba(0, 0, 0, .25); display: none; flex-direction: column;
+  }
+  .alerts-pop.open { display: flex; }
+  .alerts-pop header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  .alerts-pop header h2 { font: 600 14px/1 var(--font-display); margin: 0; }
+  .alerts-pop ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+  .alerts-pop li { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .alerts-pop li.unread { background: color-mix(in srgb, var(--bad) 8%, transparent); }
+  .alerts-pop li.ask { cursor: pointer; }
+  .alerts-pop li.ask:hover, .alerts-pop li.ask:focus-visible { background: var(--surface-2); outline: none; }
+  .alerts-pop li .t { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; padding-top: 1px; }
+  .alerts-pop li .x { overflow-wrap: anywhere; }
+  .alerts-pop .none { padding: 18px 14px; color: var(--muted); font-size: 13px; }
+  .alerts-pop footer { padding: 10px 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+  .jobs li.new { background: color-mix(in srgb, var(--bad) 9%, transparent); }
+  .jobs li.new .name::after { content: attr(data-new); font: 700 10.5px/16px var(--font); color: var(--bad); background: var(--bad-soft); border-radius: 4px; padding: 0 5px; }
+
   /* Detail sheet */
   .sheet-back { position: fixed; inset: 0; background: rgba(8, 14, 24, .5); z-index: 20; display: none; place-items: center; padding: 24px; }
   .sheet-back.open { display: grid; }
@@ -385,6 +413,10 @@
   <span class="spacer"></span>
   <span id="usage" class="num"></span>
   <span id="conn"></span>
+  <button id="bell" class="btn quiet icon bell" type="button" aria-haspopup="dialog" aria-expanded="false">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8z"/><path d="M6.5 14a1.6 1.6 0 0 0 3 0"/></svg>
+    <span class="badge" id="bell-count" hidden></span>
+  </button>
   <button id="theme" class="btn quiet icon" type="button">
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><path d="M8 2a6 6 0 0 0 0 12z" fill="currentColor"/></svg>
   </button>
@@ -428,6 +460,18 @@
   </section>
 </div>
 
+<div class="alerts-pop" id="alerts-pop" role="dialog" aria-labelledby="alerts-title">
+  <header>
+    <h2 id="alerts-title">Alerts</h2>
+    <span class="spacer"></span>
+    <button id="alerts-read" class="btn quiet" type="button"></button>
+  </header>
+  <ul id="alerts-list"></ul>
+  <footer>
+    <label class="check"><input type="checkbox" id="alerts-notify"><span id="alerts-notify-label"></span></label>
+    <span class="hint" id="alerts-note"></span>
+  </footer>
+</div>
 <div class="sheet-back" id="sheet-back">
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
     <header>
@@ -692,10 +736,12 @@ function jobList(w, rows, columns) {
   const running = /cours|running|run/i.test(w.id + " " + w.title);
   // A status that every row shares is already in the title: show it only when it varies.
   const varied = statusCol && new Set(rows.map((r) => r[statusCol])).size > 1;
-  for (const row of rows) {
+  const fresh = new Set(w.new_rows || []);
+  for (const [index, row] of rows.entries()) {
     const lvl = statusCol ? level(row[statusCol] || "") : running ? "lvl-run" : "lvl-none";
-    const li = el("li", "edge-" + lvl.slice(4) + (w.ask ? " ask" : ""));
+    const li = el("li", "edge-" + lvl.slice(4) + (w.ask ? " ask" : "") + (fresh.has(index) ? " new" : ""));
     const name = el("span", "name");
+    name.dataset.new = L.dash_new || "new";
     if (lvl === "lvl-run") name.appendChild(el("span", "live"));
     name.appendChild(document.createTextNode(row.job || "—"));
     if (w.ask) name.appendChild(el("span", "ask-icon", "?"));
@@ -788,6 +834,63 @@ function widgetPanel(w) {
   }
   return c;
 }
+
+// -- alerts ----------------------------------------------------------------------------
+let alertList = [];
+const READ_KEY = "hfv-alerts-read:" + token.slice(0, 8);  // alert ids restart with the harness
+function readMark() { return Number(sessionStorage.getItem(READ_KEY) || 0); }
+function unread() { return alertList.filter((a) => a.id > readMark()).length; }
+function notifyWanted() { return localStorage.getItem("hfv-notify") === "on"; }
+function renderAlerts() {
+  const n = unread();
+  $("bell-count").hidden = !n; $("bell-count").textContent = n > 99 ? "99+" : String(n);
+  document.title = (n ? `(${n}) ` : "") + (L.web_title || "Harness for VTOM");
+  $("bell").setAttribute("aria-label", (L.dash_alerts || "Alerts") + (n ? ` (${n})` : ""));
+  const list = $("alerts-list");
+  list.textContent = "";
+  if (!alertList.length) { list.appendChild(el("li", "none", L.dash_alerts_empty)); }
+  for (const a of [...alertList].reverse()) {
+    const li = el("li", (a.id > readMark() ? "unread" : "") + (a.ask ? " ask" : ""));
+    li.append(el("span", "t", a.time), el("span", "x", a.text));
+    if (a.ask) clickable(li, () => { toggleAlerts(false); askChat(a.ask); });
+    list.appendChild(li);
+  }
+  $("alerts-notify").checked = notifyWanted() && "Notification" in window && Notification.permission === "granted";
+  $("alerts-note").textContent = "Notification" in window && Notification.permission === "denied" ? L.dash_alerts_denied : "";
+}
+function toggleAlerts(open) {
+  const pop = $("alerts-pop");
+  open = open ?? !pop.classList.contains("open");
+  pop.classList.toggle("open", open);
+  $("bell").setAttribute("aria-expanded", String(open));
+  if (open) renderAlerts();
+}
+function markRead() {
+  if (alertList.length) sessionStorage.setItem(READ_KEY, String(Math.max(...alertList.map((a) => a.id))));
+  renderAlerts();
+}
+function onAlert(a) {
+  if (alertList.some((x) => x.id === a.id)) return;
+  alertList = [...alertList, a].slice(-50);
+  renderAlerts();
+  const bell = $("bell"); bell.classList.remove("ring"); void bell.offsetWidth; bell.classList.add("ring");
+  if (notifyWanted() && "Notification" in window && Notification.permission === "granted") {
+    const n = new Notification(L.web_title || "Harness for VTOM", {body: a.text, tag: "hfv-" + a.id});
+    n.onclick = () => { window.focus(); toggleAlerts(true); n.close(); };
+  }
+}
+$("bell").onclick = (e) => { e.stopPropagation(); toggleAlerts(); };
+$("alerts-read").onclick = markRead;
+$("alerts-pop").addEventListener("click", (e) => e.stopPropagation());
+document.addEventListener("click", () => toggleAlerts(false));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") toggleAlerts(false); });
+$("alerts-notify").onchange = async (e) => {
+  if (!e.target.checked) { localStorage.setItem("hfv-notify", "off"); renderAlerts(); return; }
+  if (!("Notification" in window)) { e.target.checked = false; return; }
+  const p = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+  localStorage.setItem("hfv-notify", p === "granted" ? "on" : "off");
+  renderAlerts();
+};
 
 // -- detail sheet -------------------------------------------------------------------
 let sheetRows = [], sheetData = null, sheetOpener = null;
@@ -897,13 +1000,16 @@ function applyLabels(language) {
   $("server").setAttribute("aria-label", L.web_server);
   $("set-title").textContent = L.set_title; $("set-close").textContent = L.set_close;
   $("set-save").textContent = L.set_save;
+  $("alerts-title").textContent = L.dash_alerts; $("alerts-read").textContent = L.dash_alerts_read;
+  $("alerts-notify-label").textContent = L.dash_alerts_notify;
   $("resizer").setAttribute("aria-label", L.web_resize); $("resizer").title = L.web_resize;
 }
 function handle(ev) {
   switch (ev.type) {
     case "hello": L = ev.labels; applyLabels(ev.language); log.textContent = ""; thinking = null; break;
     case "state": renderState(ev); break;
-    case "dashboard": dash = ev; renderDash(); break;
+    case "dashboard": dash = ev; alertList = ev.alerts || alertList; renderAlerts(); renderDash(); break;
+    case "alert": onAlert(ev); break;
     case "reload": location.reload(); break;
     case "clear": log.textContent = ""; thinking = null; setBusy(busy); break;
     case "user": toolCount = 0; add(el("div", "msg user", ev.text)); break;
@@ -1346,6 +1452,7 @@ function tabDashboard(c) {
         field(g, L.set_w_columns, cols);
         field(g, L.set_w_ask, text(w, "ask", {nullable: true}), null, true);
       }
+      const al = el("div", "field full"); check(al, w, "alert", L.set_w_alert); g.appendChild(al);
       let detailTa = null;
       if (w.kind !== "table") {
         const det = el("div", "field full");

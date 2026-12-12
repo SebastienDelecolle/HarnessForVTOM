@@ -33,6 +33,22 @@ In `hfv web`, open **Settings > Dashboard**, then click **Add the recommended wi
 **Write with the assistant** writes the query of one widget, also a custom widget: give it a clear title and, for a table, the columns.
 **Test the widget** runs the current query once. Code Mode servers only.
 
+## Alerts
+
+Check **Alert on a change** on a widget (**Settings > Dashboard**), or add `alert: true` to it.
+
+| Kind | Alert when |
+|---|---|
+| `table` | a row appears (a new job in error) |
+| `ratio` | the value goes down (an engine or an agent stops) |
+| `counters` | the count of an error label goes up |
+
+- The bell in the top bar counts the unread alerts. The tab title shows the same number.
+- Click the bell to see the alerts. Click an alert about a job to ask the assistant about it.
+- Check **Desktop notifications** in the alert list to see alerts outside the browser. Allow the notifications when the browser asks.
+- New rows show **new** until the next refresh.
+- The first refresh after the start only reads the current state: it gives no alert.
+
 ## Detail on click
 
 A click on **Engines ON**, **Agents OK** or **Jobs per status** opens the list of the objects behind the numbers.

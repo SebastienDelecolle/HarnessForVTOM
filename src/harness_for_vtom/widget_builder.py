@@ -55,6 +55,7 @@ class Preset:
     detail_goal: str | None = None
     """ratio and counters: the objects behind the numbers, shown on a click."""
     detail_columns: tuple[str, ...] = ()
+    alert: bool = False
 
 
 PRESETS: tuple[Preset, ...] = (
@@ -66,6 +67,7 @@ PRESETS: tuple[Preset, ...] = (
         detail_goal="All VTOM engines. One row per engine with the keys env (environment), "
         "engine (name), status, host (if the API gives it).",
         detail_columns=("env", "engine", "status", "host"),
+        alert=True,
     ),
     Preset(
         "agents",
@@ -75,6 +77,7 @@ PRESETS: tuple[Preset, ...] = (
         detail_goal="All VTOM agents. One row per agent with the keys agent (name), host, "
         "status, version (if the API gives it).",
         detail_columns=("agent", "host", "status", "version"),
+        alert=True,
     ),
     Preset(
         "job_status",
@@ -94,6 +97,7 @@ PRESETS: tuple[Preset, ...] = (
         "time of the error, if the API gives it).",
         ("env", "app", "job", "status", "since"),
         ask=True,
+        alert=True,
     ),
     Preset(
         "jobs_running",
@@ -128,6 +132,7 @@ def preset_widget(
         columns=list(item.columns),
         ask=ask if item.ask else None,
         detail=detail,
+        alert=item.alert,
     )
 
 

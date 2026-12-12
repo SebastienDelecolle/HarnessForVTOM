@@ -76,6 +76,7 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 | `report` | Session record and Markdown report (§9.3) | `i18n`, `masking` |
 | `dashboard` | Dashboard widgets (§10.5) | `config`, `mcp_manager` |
 | `secret_store` | Secret values in the operating-system keyring (§3.2) | — |
+| `alerts` | Dashboard alerts (§10.8) | `config`, `i18n` |
 | `widget_builder` | Recommended widgets and query generation (§10.7) | `dashboard`, `llm`, `masking`, `mcp_manager` |
 
 **Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`. Only `secret_store` imports `keyring`.
@@ -384,7 +385,7 @@ One JSON object per line. Fields:
 | `ts` | ISO 8601 timestamp, UTC |
 | `session_id` | UUID per session |
 | `os_user` | Operating-system user name |
-| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `report_export`, `dashboard_error`, `widget_build`, `error`, `session_end` |
+| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `report_export`, `dashboard_error`, `widget_build`, `dashboard_alert`, `error`, `session_end` |
 | `server_id` | Active server id |
 | `server_mode` | Mode of the active server |
 | `model` | LLM model string |
@@ -559,6 +560,22 @@ The harness has five ready-made widgets: engines ON (`ratio`), agents OK (`ratio
 - Tool results, errors and results are masked (§7) before they go to the LLM.
 - The page shows the code and a preview. The operator checks the code, then saves.
 - `POST /api/widget/build {config, server_id, widget}` returns `ok`, `code`, `error`, `preview`, `attempts`, `cost_usd`. Audit: one `widget_build` record (`widget`, `ok`, `attempts`, `error`, `code`, `cost_usd`).
+
+
+### 10.8 Alerts
+
+The harness compares each widget result with the previous one of the same server. No LLM is used.
+
+- A widget with `alert: true` gives an alert when:
+  - `table`: a row appears. Job rows are identified by `env`, `app`, `job`; other rows by their non-time columns.
+  - `ratio`: the value goes down (an engine or an agent stops).
+  - `counters`: the count of a label that looks like an error (`err`, `ko`, `fail`, `abort`, `échec`, `crash`, `down`) goes up.
+- The first refresh after the start, a server change or a settings save only sets the baseline. A failed refresh is not compared.
+- New rows of every `table` widget are marked **new** until the next refresh.
+- The recommended widgets engines, agents and jobs in error have `alert: true`.
+- The page shows a bell with the number of unread alerts, and the number in the tab title. The list keeps the last 50 alerts of the run. A click on an alert with a new job puts the `ask` question in the chat input.
+- **Desktop notifications** (browser preference, needs the browser permission) show each new alert outside the page.
+- Audit: a `dashboard_alert` record (`widget`, `text`) for each alert.
 
 ---
 

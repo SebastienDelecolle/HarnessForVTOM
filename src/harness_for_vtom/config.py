@@ -70,6 +70,9 @@ class WidgetConfig(_Strict):
     max_rows: int = Field(default=50, ge=1, le=500)
     detail: WidgetDetail | None = None
     """ratio and counters: list of the objects, shown on a click."""
+    alert: bool = False
+    """Alert when a new row appears (table), the value goes down (ratio) or the count of
+    an error label goes up (counters)."""
 
     @field_validator("id")
     @classmethod
