@@ -11,6 +11,17 @@ llm:
   force_unknown_model: false
 
 mcp_servers:
+  # Code Mode server (tools vtom_search, vtom_schema, vtom_execute).
+  # autonomous: no limit in the harness, the VTOM token rights decide.
+  - id: vtom_code
+    label: "VTOM Code Mode"
+    transport: http
+    url: http://vtom-mcp.example.local:3000/mcp
+    headers_env:                        # one block only: put every header here
+      X-API-KEY: HFV_VTOM_TOKEN
+    mode: autonomous
+    enabled: false
+
   - id: vtom_prod
     label: "VTOM Production"
     transport: http

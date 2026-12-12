@@ -8,7 +8,7 @@ from typing import Any
 import jsonschema
 
 from .config import Mode
-from .contract import Tier, tool_tier
+from .contract import CLASSIC, Profile, Tier
 
 
 class Decision(StrEnum):
@@ -27,9 +27,11 @@ _TABLE: dict[tuple[Tier, Mode], Decision] = {
 }
 
 
-def decide(tool_name: str, mode: Mode, *, interactive: bool = True) -> Decision:
+def decide(
+    tool_name: str, mode: Mode, *, interactive: bool = True, profile: Profile = CLASSIC
+) -> Decision:
     """Apply the decision table. Without a TTY, ASK becomes DENY (SPEC §6.2)."""
-    decision = _TABLE[(tool_tier(tool_name), mode)]
+    decision = _TABLE[(profile.tier(tool_name), mode)]
     if decision is Decision.ASK and not interactive:
         return Decision.DENY
     return decision

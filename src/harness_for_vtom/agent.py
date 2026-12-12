@@ -12,6 +12,7 @@ from typing import Any
 from . import guards
 from .audit import AuditLog
 from .config import HarnessConfig, check_env_vars
+from .contract import CLASSIC, CODE_MODE
 from .errors import HarnessError
 from .guards import Decision
 from .llm import LLMClient, ToolCall, mcp_tool_to_openai
@@ -26,8 +27,8 @@ ApprovalCallback = Callable[[str, str, str, dict[str, Any]], Awaitable[bool]]
 ToolCallback = Callable[[str, str, str], None]
 
 
-def load_system_prompt() -> str:
-    return (resources.files("harness_for_vtom") / "prompts" / "system.md").read_text("utf-8")
+def load_system_prompt(name: str = "system.md") -> str:
+    return (resources.files("harness_for_vtom") / "prompts" / name).read_text("utf-8")
 
 
 class Agent:
@@ -71,6 +72,8 @@ class Agent:
         ]
         if state.vtom_version:
             lines.append(f"VTOM version: {state.vtom_version}")
+        if state.profile is CODE_MODE:
+            lines += ["", load_system_prompt("code_mode.md").rstrip()]
         return {"role": "system", "content": "\n".join(lines)}
 
     async def run(self, user_message: str) -> str:
@@ -165,10 +168,11 @@ class Agent:
 
         # c. Apply guards. Ask approval if needed.
         interactive = self._approve is not None
-        decision = guards.decide(call.name, cfg.mode, interactive=interactive)
+        profile = state.profile or CLASSIC
+        decision = guards.decide(call.name, cfg.mode, interactive=interactive, profile=profile)
         audit_decision = "allow"
         if decision is Decision.DENY:
-            if guards.decide(call.name, cfg.mode, interactive=True) is Decision.ASK:
+            if guards.decide(call.name, cfg.mode, profile=profile) is Decision.ASK:
                 reason = "approval required but no interactive terminal"
                 message = (
                     f"Tool {call.name} needs user approval on server {cfg.label}, "

@@ -64,3 +64,22 @@ def test_missing_env_var_reported_without_value() -> None:
     cfg = parse_config(yaml.safe_load(EXAMPLE.read_text()))
     with pytest.raises(ConfigError, match="HFV_LLM_API_KEY"):
         check_env_vars(cfg, environ={})
+
+
+def test_duplicate_key_is_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "hfv.yaml"
+    path.write_text(
+        "llm: {model: x/y}\n"
+        "mcp_servers:\n"
+        "  - id: s\n"
+        "    label: S\n"
+        "    transport: http\n"
+        "    url: http://h/mcp\n"
+        "    headers_env:\n"
+        "      Authorization: A\n"
+        "    headers_env:\n"
+        "      X-API-KEY: B\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigError, match="duplicate key 'headers_env'"):
+        load_config(path)

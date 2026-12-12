@@ -182,4 +182,4 @@ def test_tools_lists_rejected_server(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert result.exit_code == 0, result.output
     assert "rejected" in result.output
     assert "hold_job" in result.output
-    assert "Missing required tools: get_job_log" in result.output
+    assert "missing get_job_log" in result.output

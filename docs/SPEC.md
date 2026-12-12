@@ -264,6 +264,31 @@ A server may expose extra tools. The harness treats every tool **not listed in t
 
 MCP tool annotations (`readOnlyHint`, `destructiveHint`) are **informative only**. The harness never lowers a tier based on them.
 
+### 5.4 Code Mode profile
+
+A VTOM MCP server in **Code Mode** exposes the whole VTOM API through three generic tools. The LLM writes JavaScript that calls the API.
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `vtom_search` | read | Find API operations by keywords |
+| `vtom_schema` | read | Return the parameters of one operation |
+| `vtom_execute` | action | Run JavaScript that calls `await vtom.<operation>(args)` |
+
+Profile detection, at connection:
+
+1. If all tools of §5.3 exist: profile `vtom-mcp` (with the `get_server_info` check).
+2. Else, if all tools above exist: profile `vtom-code-mode`. No `get_server_info` call.
+3. Else: the server is **rejected**. The reason lists the missing tools of each profile.
+
+Rules:
+
+- The harness cannot know if a code is a read or a write. `vtom_execute` is always **action** tier.
+- `read_only`: only `vtom_search` and `vtom_schema` are allowed.
+- `supervised`: each `vtom_execute` call shows the code and asks for approval.
+- `autonomous`: every call is allowed. The **rights of the VTOM token** are the only limit.
+- The system prompt adds Code Mode instructions (`prompts/code_mode.md`).
+- Masked values inside the code are unmasked before the call.
+
 ---
 
 ## 6. Guards

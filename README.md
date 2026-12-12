@@ -99,6 +99,10 @@ Options: `--config PATH`, `--server ID`, `--force` (accept a model that does not
 
 Any MCP server that implements the **VTOM MCP contract** works with this harness. See [docs/SPEC.md §5.3](docs/SPEC.md#53-vtom-mcp-contract).
 
+Servers in **Code Mode** (tools `vtom_search`, `vtom_schema`, `vtom_execute`) are also accepted. With `mode: autonomous`, only the rights of the VTOM token limit what the agent can do. See [docs/SPEC.md §5.4](docs/SPEC.md#54-code-mode-profile).
+
+`hfv tools <id>` lists all tools of a server, even when it is rejected.
+
 ## Safety
 
 - Start with `mode: read_only` on production servers.

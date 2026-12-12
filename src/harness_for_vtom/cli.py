@@ -20,11 +20,11 @@ from rich.table import Table
 from . import __version__
 from .agent import Agent, Session
 from .config import HarnessConfig, check_env_vars, load_config
-from .contract import OPTIONAL_TOOLS, REQUIRED_TOOLS, tool_tier
+from .contract import CLASSIC
 from .errors import ExitCode, HarnessError, NoServerError
 from .guards import is_production
 from .llm import LLMClient
-from .mcp_manager import MCPManager, ServerStatus
+from .mcp_manager import MCPManager, ServerState, ServerStatus
 
 app = typer.Typer(
     name="hfv",
@@ -131,12 +131,20 @@ def _servers_table(mcp: MCPManager, active: str | None = None) -> Table:
             escape(cfg.label),
             cfg.mode.value,
             f"[{colours[state.status]}]{state.status.value}[/]",
-            state.contract_version or "",
+            _contract_label(state),
             state.vtom_version or "",
             str(len(state.tools)) if state.tools else "",
             escape(state.reason or ""),
         )
     return table
+
+
+def _contract_label(state: ServerState) -> str:
+    if state.profile is None:
+        return ""
+    if state.profile.needs_server_info:
+        return f"{state.profile.name} {state.contract_version or ''}".strip()
+    return state.profile.name
 
 
 def _show_model_warning(session: Session) -> None:
@@ -194,6 +202,22 @@ class TerminalInput:
         return line.rstrip("\r\n")
 
 
+def _print_arguments(arguments: dict[str, Any]) -> None:
+    """Show arguments. Multi-line strings (for example JavaScript code) are shown as is."""
+    err.print("  Arguments:")
+    for key, value in arguments.items():
+        if isinstance(value, str) and "\n" in value:
+            err.print(f"    {escape(key)}:")
+            for line in value.splitlines():
+                err.print(f"      {escape(line)}", highlight=False)
+        else:
+            shown = json.dumps(value, ensure_ascii=False, indent=2)
+            lines = shown.splitlines()
+            err.print(f"    {escape(key)}: {escape(lines[0])}", highlight=False)
+            for line in lines[1:]:
+                err.print(f"      {escape(line)}", highlight=False)
+
+
 def _make_approval(
     reader: Callable[[str], Awaitable[str]], status: list[Status]
 ) -> Callable[[str, str, str, dict[str, Any]], Awaitable[bool]]:
@@ -207,9 +231,7 @@ def _make_approval(
             err.print()
             err.print(f"[bold {colour}]Approval required[/] on {_server_label(label, mode, '')}")
             err.print(f"  Tool: [bold]{escape(tool)}[/]")
-            err.print("  Arguments:")
-            for line in json.dumps(arguments, indent=2, ensure_ascii=False).splitlines():
-                err.print(f"    {escape(line)}")
+            _print_arguments(arguments)
             while True:
                 try:
                     answer = (await reader("[y] approve once / [n] deny: ")).strip().lower()
@@ -319,22 +341,20 @@ def tools(
             console.print(f"Server {label}: {state.status.value} {escape(state.reason or '')}")
             if not state.discovered_tools:
                 return int(ExitCode.NO_SERVER)
+            profile = state.profile or CLASSIC
+            if state.profile is not None:
+                console.print(f"Profile: {profile.name}")
             table = Table(title=f"Tools of {label}")
             for col in ("name", "harness tier", "contract", "description"):
                 table.add_column(col)
             for t in sorted(state.discovered_tools, key=lambda t: t.name):
-                in_contract = t.name in REQUIRED_TOOLS or t.name in OPTIONAL_TOOLS
                 table.add_row(
                     escape(t.name),
-                    tool_tier(t.name).value,
-                    "yes" if in_contract else "no",
+                    profile.tier(t.name).value,
+                    "yes" if profile.in_contract(t.name) else "no",
                     escape(t.description.strip().splitlines()[0] if t.description else ""),
                 )
             console.print(table)
-            names = {t.name for t in state.discovered_tools}
-            missing = sorted(set(REQUIRED_TOOLS) - names)
-            if missing:
-                console.print(f"[yellow]Missing required tools:[/] {', '.join(missing)}")
             return int(ExitCode.OK)
         finally:
             await mcp.close()

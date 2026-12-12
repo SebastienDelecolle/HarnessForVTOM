@@ -46,6 +46,7 @@ class ServerState:
     config: MCPServerConfig
     status: ServerStatus = ServerStatus.CONNECTING
     reason: str | None = None
+    profile: contract.Profile | None = None
     contract_version: str | None = None
     vtom_version: str | None = None
     tools: list[ToolInfo] = field(default_factory=list)
@@ -190,6 +191,7 @@ class MCPManager:
             else:
                 state.reason = _error_text(exc)
             state.tools = []
+            state.profile = None
         finally:
             conn.session = None
             if state.status is ServerStatus.ONLINE:
@@ -248,7 +250,11 @@ class MCPManager:
             if not cursor:
                 break
         state.discovered_tools = tools
-        contract.check_tool_names(t.name for t in tools)
+        profile = contract.detect_profile(t.name for t in tools)
+        if not profile.needs_server_info:
+            state.profile = profile
+            state.tools = tools
+            return
 
         result = await session.call_tool("get_server_info", {})
         if result.isError:
@@ -258,6 +264,7 @@ class MCPManager:
         state.contract_version = str(info.get("contract_version"))
         vtom_version = info.get("vtom_version")
         state.vtom_version = str(vtom_version) if vtom_version is not None else None
+        state.profile = profile
         state.tools = tools
 
     async def _retry_loop(self, interval: float) -> None:

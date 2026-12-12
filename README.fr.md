@@ -85,6 +85,13 @@ Sur un serveur `supervised`, chaque outil d'action (par exemple `hold_job`) dema
 
 Options : `--config CHEMIN`, `--server ID`, `--force` (accepte un modèle qui ne déclare pas l'appel d'outils), `--no-color`, `--verbose`.
 
+## Serveurs MCP VTOM acceptés
+
+- Serveurs qui respectent le **contrat VTOM MCP** : voir [docs/SPEC.md §5.3](docs/SPEC.md#53-vtom-mcp-contract).
+- Serveurs en **Code Mode** (outils `vtom_search`, `vtom_schema`, `vtom_execute`) : voir [docs/SPEC.md §5.4](docs/SPEC.md#54-code-mode-profile). Avec `mode: autonomous`, seuls les droits du token VTOM limitent l'agent.
+
+`hfv tools <id>` affiche tous les outils d'un serveur, même rejeté.
+
 ## Sécurité
 
 - Configure les serveurs de production en `mode: read_only`.

@@ -309,3 +309,76 @@ async def test_end_to_end_with_real_mcp_server(tmp_path: Path) -> None:
         assert answer == "BACKUP_DB failed on srv-db01.example.com."
     finally:
         await mcp.close()
+
+
+CODE_SERVER = str(Path(__file__).with_name("fake_code_mode_server.py"))
+UPDATE = {"code": "const r = await vtom.updateJob({name: 'BACKUP_DB'});\nreturn r;"}
+
+
+async def _code_mode_run(tmp_path: Path, mode: str, approve: Any = None) -> ScriptedLLM:
+    config = parse_config(
+        {
+            "llm": {"model": "test/scripted"},
+            "mcp_servers": [
+                {
+                    "id": "vtom_code",
+                    "label": "VTOM Code",
+                    "transport": "stdio",
+                    "command": [sys.executable, CODE_SERVER],
+                    "mode": mode,
+                }
+            ],
+            "audit": {"path": str(tmp_path / "audit.jsonl")},
+        }
+    )
+    mcp = MCPManager(config, connect_timeout_s=20, retry_interval_s=None)
+    await mcp.connect_all()
+    try:
+        state = mcp.servers["vtom_code"]
+        assert state.status is ServerStatus.ONLINE, state.reason
+        assert state.profile is not None and state.profile.name == "vtom-code-mode"
+        llm = ScriptedLLM(
+            LLMResponse(
+                text=None,
+                tool_calls=[
+                    _call("vtom_search", {"query": "update job"}, "c1"),
+                    _call("vtom_execute", UPDATE, "c2"),
+                ],
+            ),
+            LLMResponse(text="done"),
+        )
+        mcp.use("vtom_code")
+        audit = AuditLog(config.audit, model=llm.model)
+        agent = Agent(config, llm, mcp, Masker.from_config(config.masking), audit, approve)  # type: ignore[arg-type]
+        await agent.run("set BACKUP_DB to waiting")
+        return llm
+    finally:
+        await mcp.close()
+
+
+async def test_code_mode_autonomous_runs_code(tmp_path: Path) -> None:
+    llm = await _code_mode_run(tmp_path, "autonomous")
+    assert "Code Mode" in llm.requests[0][0]["content"]
+    search, execute = _tool_messages(llm.requests[1])
+    assert "updateJob" in search
+    assert '"updated": "BACKUP_DB"' in execute
+    assert "srv-db01" not in execute  # result is masked
+
+
+async def test_code_mode_read_only_allows_search_only(tmp_path: Path) -> None:
+    llm = await _code_mode_run(tmp_path, "read_only")
+    search, execute = _tool_messages(llm.requests[1])
+    assert "updateJob" in search
+    assert "not allowed in read_only mode" in execute
+
+
+async def test_code_mode_supervised_shows_code(tmp_path: Path) -> None:
+    asked: list[dict[str, Any]] = []
+
+    async def approve(label: str, mode: str, tool: str, args: dict[str, Any]) -> bool:
+        asked.append(args)
+        return True
+
+    llm = await _code_mode_run(tmp_path, "supervised", approve)
+    assert asked == [UPDATE]
+    assert '"updated"' in _tool_messages(llm.requests[1])[1]

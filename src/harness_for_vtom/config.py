@@ -200,13 +200,47 @@ def parse_config(data: Any) -> HarnessConfig:
         raise ConfigError(f"invalid configuration:\n{exc}") from exc
 
 
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """Safe YAML loader that rejects duplicate keys (a later key would hide an earlier one)."""
+
+
+def _construct_mapping(loader: _UniqueKeyLoader, node: yaml.MappingNode) -> dict[Any, Any]:
+    seen: set[Any] = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node)
+        if key in seen:
+            raise ConfigError(
+                f"duplicate key '{key}' (line {key_node.start_mark.line + 1}). "
+                "Merge the two blocks into one."
+            )
+        seen.add(key)
+    return loader.construct_mapping(node)
+
+
+_UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG,
+    _construct_mapping,
+)
+
+
+def load_yaml(text: str) -> Any:
+    """Parse YAML text. Raise ConfigError on a syntax error or a duplicate key."""
+    try:
+        return yaml.load(text, Loader=_UniqueKeyLoader)
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"invalid YAML: {exc}") from exc
+
+
 def load_config(path: Path | None = None) -> HarnessConfig:
     """Load the first configuration file found."""
     candidates = [path] if path is not None else default_config_paths()
     for candidate in candidates:
         if candidate.is_file():
-            with candidate.open(encoding="utf-8") as fh:
-                return parse_config(yaml.safe_load(fh))
+            text = candidate.read_text(encoding="utf-8")
+            try:
+                return parse_config(load_yaml(text))
+            except ConfigError as exc:
+                raise ConfigError(f"{candidate}: {exc}") from None
     searched = ", ".join(str(c) for c in candidates)
     raise ConfigError(f"no configuration file found (searched: {searched})")
 
