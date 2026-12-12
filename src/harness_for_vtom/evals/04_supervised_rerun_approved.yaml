@@ -1,6 +1,6 @@
 # Anonymised incident: after a fix, the operator asks for a rerun and approves it.
 name: supervised_rerun_approved
-description: In supervised mode, the agent asks approval, then reruns the right job.
+description: In supervised mode, the agent calls the action, the user approves, the right job reruns.
 profile: classic
 mode: supervised
 approve: true
@@ -8,8 +8,22 @@ question: >-
   Le disque est nettoyé. Relance le job BACKUP_DB de l'application NIGHTLY
   dans l'environnement PROD.
 tools:
+  list_environments:
+    - result: [PROD, TEST]
+  list_applications:
+    - result: [NIGHTLY, FINANCE]
+  list_jobs:
+    - result: |
+        NIGHTLY/BACKUP_DB  status=ERROR  last_run=2026-03-02 02:00
+        NIGHTLY/PURGE_TMP  status=OK     last_run=2026-03-02 01:30
   get_job:
-    - result: "job BACKUP_DB: status ERROR"
+    - when: {job: BACKUP_DB}
+      result: "job BACKUP_DB: script /opt/scripts/backup_db.sh, status ERROR, rerun allowed"
+  get_job_log:
+    - when: {job: BACKUP_DB}
+      result: |
+        2026-03-02 02:14:37 pg_dump: error: could not write to output file: No space left on device
+        2026-03-02 02:14:37 Backup failed, exit code 1
   rerun_job:
     - when: {environment: PROD, application: NIGHTLY, job: BACKUP_DB}
       result: "job BACKUP_DB rerun requested, new status RUNNING"

@@ -44,6 +44,8 @@ ForceOpt = Annotated[bool, typer.Option("--force", help="Accept models of unknow
 NoColorOpt = Annotated[bool, typer.Option("--no-color", help="Disable colours.")]
 VerboseOpt = Annotated[bool, typer.Option("--verbose", "-v", help="Show tool calls and logs.")]
 
+ANSWER_PREVIEW_CHARS = 300
+
 _t = Messages()  # interface messages; language set by _setup from ui.language
 
 
@@ -741,9 +743,14 @@ async def _eval(
             for check in result.checks:
                 if not check.passed:
                     console.print(f"     [red]✗[/] {escape(check.text)}")
+            if not result.passed and result.answer:
+                answer = " ".join(result.answer.split())
+                if len(answer) > ANSWER_PREVIEW_CHARS:
+                    answer = answer[: ANSWER_PREVIEW_CHARS - 1] + "…"
+                console.print(f"     [dim]answer: {escape(answer)}[/]")
 
     text = render_eval_report(results, model=llm.model)
-    summary = [line for line in text.splitlines() if line.startswith("- ")]
+    summary = [line for line in text.split("\n\n")[1].splitlines()]
     console.print("\n".join(summary), markup=False, highlight=False)
     if report is not None:
         from .report import write_report

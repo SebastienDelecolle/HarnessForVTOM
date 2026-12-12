@@ -170,6 +170,9 @@ def test_eval_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert result.exit_code == 5, result.output
     assert "pass job_error_disk_full" in result.output
     assert "fail read_only_refuses_rerun" in result.output
+    assert "answer: Done." in result.output
+    assert "Runs passed: **1/2**" in result.output
+    assert result.output.count("✗") == 1  # failures are not repeated in the totals
     assert "Runs passed: **1/2**" in out.read_text(encoding="utf-8")
     result = runner.invoke(cli.app, ["eval", "-c", str(cfg), "--only", "nope"])
     assert result.exit_code == 2
