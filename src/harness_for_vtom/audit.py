@@ -18,6 +18,7 @@ Event = Literal[
     "tool_denied",
     "approval",
     "context_trim",
+    "report_export",
     "error",
     "session_end",
 ]

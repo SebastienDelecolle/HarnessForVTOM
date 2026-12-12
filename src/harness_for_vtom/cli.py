@@ -26,6 +26,7 @@ from .guards import is_production
 from .i18n import Messages
 from .llm import LLMClient
 from .mcp_manager import MCPManager, ServerState, ServerStatus
+from .report import default_filename
 
 app = typer.Typer(
     name="hfv",
@@ -250,20 +251,27 @@ def _print_notice(message: str) -> None:
 
 def _usage_text(agent: Agent) -> str:
     """One line with the LLM usage of the session."""
-    u = agent.usage
-    if u.cost_known:
-        cost = _t("cost_known", cost=u.cost_usd)
-    elif u.cost_usd:
-        cost = _t("cost_partial", cost=u.cost_usd)
-    else:
-        cost = _t("cost_unknown")
-    return _t(
-        "usage_line",
-        requests=u.requests,
-        input=u.input_tokens,
-        output=u.output_tokens,
-        cost=cost,
-    )
+    return agent.usage.text(_t)
+
+
+def _export(session: Session, arg: str) -> None:
+    """/export [--masked] [FILE]: write the session report."""
+    masked = False
+    words = arg.split(maxsplit=1)
+    if words and words[0] == "--masked":
+        masked = True
+        arg = words[1] if len(words) > 1 else ""
+    name = arg.strip().strip('"').strip("'")
+    if name.startswith("-"):
+        err.print(_t("export_usage"), markup=False)
+        return
+    path = Path(name) if name else Path(default_filename())
+    try:
+        written = session.export_report(path, _t, masked=masked)
+    except OSError as exc:
+        err.print(f"[bold red]{_t('error')}[/] {escape(str(exc))}")
+        return
+    console.print(_t("report_written", path=written), markup=False, highlight=False)
 
 
 def _print_tool(name: str, outcome: str, detail: str) -> None:
@@ -480,6 +488,8 @@ async def _slash(session: Session, line: str) -> bool:
         console.print(_usage_text(agent), markup=False)
         line = _t("context_line", tokens=agent.context_tokens(), budget=agent.context_budget)
         console.print(line, markup=False)
+    elif command == "/export":
+        _export(session, arg)
     elif command == "/clear":
         session.agent.reset()
         console.print(_t("cleared"))
@@ -577,16 +587,28 @@ def ask(
     force: ForceOpt = False,
     no_color: NoColorOpt = False,
     verbose: VerboseOpt = False,
+    report: Annotated[
+        Path | None, typer.Option("--report", help="Write the session report to this file.")
+    ] = None,
+    report_masked: Annotated[
+        bool, typer.Option("--report-masked", help="Mask sensitive values in the report.")
+    ] = False,
 ) -> None:
     """Ask one question, print the answer and exit.
 
     Without an interactive terminal, every action that needs approval is denied."""
     cfg = _setup(config, no_color=no_color, verbose=verbose)
-    _run(_ask(cfg, question, server, force, verbose))
+    _run(_ask(cfg, question, server, force, verbose, report, report_masked))
 
 
 async def _ask(
-    cfg: HarnessConfig, question: str, server: str | None, force: bool, verbose: bool
+    cfg: HarnessConfig,
+    question: str,
+    server: str | None,
+    force: bool,
+    verbose: bool,
+    report: Path | None = None,
+    report_masked: bool = False,
 ) -> int:
     wanted = server or cfg.default_server
     if wanted is None:
@@ -613,6 +635,12 @@ async def _ask(
         if verbose:
             err.print(escape(_usage_text(session.agent)))
     finally:
+        if report is not None and session.agent.transcript.turns:
+            try:
+                written = session.export_report(report, _t, masked=report_masked)
+                err.print(_t("report_written", path=written), markup=False, highlight=False)
+            except OSError as exc:
+                err.print(f"[bold red]{_t('error')}[/] {escape(str(exc))}")
         await session.close()
     if sys.stdout.isatty():
         console.print(Markdown(answer))

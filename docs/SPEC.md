@@ -361,7 +361,7 @@ One JSON object per line. Fields:
 | `ts` | ISO 8601 timestamp, UTC |
 | `session_id` | UUID per session |
 | `os_user` | Operating-system user name |
-| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `error`, `session_end` |
+| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `report_export`, `error`, `session_end` |
 | `server_id` | Active server id |
 | `server_mode` | Mode of the active server |
 | `model` | LLM model string |
@@ -373,6 +373,7 @@ One JSON object per line. Fields:
 | `input_tokens`, `output_tokens` | Tokens of one LLM request (`llm_request`) |
 | `cost_usd` | Cost of one LLM request, `null` if the price is unknown (`llm_request`) |
 | `tokens_before`, `tokens_after`, `budget`, `dropped_turns`, `removed_results` | History trimming (`context_trim`) |
+| `file`, `masked` | Report file (`null` for a web download) and masking (`report_export`) |
 
 The audit log **never** contains LLM API keys or MCP authentication headers.
 
@@ -419,6 +420,17 @@ Each trim writes a `context_trim` audit record and shows a notice to the user.
 - Each LLM response gives its input and output tokens. LiteLLM computes the cost from its price table.
 - The agent adds them up for the session. `/usage` shows the totals and the context size. `chat` shows the totals at the end. `ask --verbose` shows them on stderr.
 
+### 9.3 Session report
+
+- The agent records each turn: time, server, question, actions, notices, answer or error.
+- Each action keeps the tool name, the real (unmasked) arguments, the approval, the outcome, the duration and the result as sent to the LLM.
+- The record covers the whole session. `/clear` and server changes do not remove it.
+- The report is Markdown, in the `ui.language` language: a summary table, then one section per question.
+- Multi-line arguments (Code Mode code) are shown as code blocks. Each result is cut to 4,000 characters.
+- By default the report contains the **real values**. With the masked option, the masking rules (§7.2) replace sensitive values with placeholders.
+- Each export writes a `report_export` audit record.
+- Export: `/export [--masked] [FILE]` in `chat`, `ask --report FILE [--report-masked]`, **Export** button in `hfv web`. Default file name: `hfv-report-YYYYMMDD-HHMMSS.md` in the current directory.
+
 ---
 
 ## 10. CLI
@@ -428,7 +440,7 @@ Each trim writes a `context_trim` audit record and shows a notice to the user.
 | Command | Description |
 |---|---|
 | `hfv chat [--server ID]` | Start an interactive session |
-| `hfv ask "QUESTION" [--server ID]` | Ask one question, print the answer, exit |
+| `hfv ask "QUESTION" [--server ID] [--report FILE]` | Ask one question, print the answer, exit |
 | `hfv servers` | Show servers: status, contract version, tool count |
 | `hfv check` | Validate config, env variables, LLM capability, server contracts |
 | `hfv web [--server ID] [--port N]` | Start the local web interface (§10.4) |
@@ -444,6 +456,7 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 | `/servers` | Show servers |
 | `/usage` | Show LLM tokens, cost and context size |
 | `/clear` | Clear history and masking map |
+| `/export [--masked] [FILE]` | Write the session report (§9.3) |
 | `/help` | Show commands |
 | `/exit` | End session |
 
@@ -469,6 +482,7 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 - Answers are converted from Markdown to HTML on the server, with raw HTML disabled.
 - Approval (§6.2) uses two buttons: approve once, deny. **Stop** cancels the answer and denies a pending approval.
 - The page uses no external resource (no CDN). It works without Internet access.
+- **Export** downloads the session report (§9.3) from `GET /api/export` (token required).
 - Ctrl+C in the terminal stops the server and closes the session.
 
 ---
@@ -489,4 +503,3 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 - Summarise history on server switch (instead of clear).
 - Additional interfaces (remote web, Teams).
 - Evaluation suite with anonymised real incidents.
-- Optional session export (Markdown report of an investigation).

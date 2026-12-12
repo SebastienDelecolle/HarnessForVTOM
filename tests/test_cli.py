@@ -140,6 +140,8 @@ def test_chat_with_piped_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
             "/servers",
             "question one",
             "/usage",
+            f"/export --masked {tmp_path / 'chat-report.md'}",
+            "/export --bad",
             "/clear",
             "/use vtom_down",
             "/nope",
@@ -159,6 +161,26 @@ def test_chat_with_piped_input(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert "LLM usage: 1 request(s)" in out
     assert "budget" in out
     assert "LLM usage: 2 request(s)" in out  # summary at the end
+    assert "Report written:" in out
+    assert "Usage: /export" in out
+    report = (tmp_path / "chat-report.md").read_text(encoding="utf-8")
+    assert "> question one" in report and "First answer" in report
+    assert "report_export" in _events(tmp_path)
+
+
+def test_ask_writes_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Script(
+        monkeypatch,
+        LLMResponse(text=None, tool_calls=[_call("list_jobs", {"environment": "PROD"})]),
+        LLMResponse(text="BACKUP_DB is in error on <HOST_1>."),
+    )
+    cfg = _write_config(tmp_path, default_server="vtom_test")
+    out = tmp_path / "ask.md"
+    result = runner.invoke(cli.app, ["ask", "What failed?", "-c", str(cfg), "--report", str(out)])
+    assert result.exit_code == 0, result.output
+    report = out.read_text(encoding="utf-8")
+    assert "`list_jobs`" in report
+    assert "BACKUP_DB is in error on srv-db01.example.com." in report
 
 
 def test_chat_asks_for_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

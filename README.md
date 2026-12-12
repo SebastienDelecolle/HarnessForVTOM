@@ -90,9 +90,11 @@ hfv web            # local web interface in the browser
 
 `hfv web` opens a page on `http://127.0.0.1:8765`. It listens on this computer only and needs the random token in the start URL. Options: `--port`, `--server`, `--no-browser`. Ctrl+C in the terminal stops it.
 
-In a chat session: `/use <id>`, `/servers`, `/usage`, `/clear`, `/help`, `/exit`. Ctrl+C stops the current answer.
+In a chat session: `/use <id>`, `/servers`, `/usage`, `/export`, `/clear`, `/help`, `/exit`. Ctrl+C stops the current answer.
 
 Long sessions stay inside the context window of the model: the oldest exchanges are removed first, with a notice. `/usage` shows the tokens, the cost and the context size.
+
+`/export [--masked] [FILE]` writes a Markdown report of the session: questions, actions with their arguments and results, approvals, answers. Use it for an incident report. The report contains real values; `--masked` replaces host names, IP addresses and e-mail addresses with placeholders. Also: `hfv ask ... --report FILE` and the **Export** button of `hfv web`.
 
 On a `supervised` server, every action tool (for example `hold_job`) shows an approval prompt: `[y] approve once / [n] deny`.
 

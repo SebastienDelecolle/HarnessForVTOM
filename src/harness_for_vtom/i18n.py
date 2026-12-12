@@ -54,8 +54,8 @@ EN: dict[str, str] = {
     "outcome_error": "error",
     "outcome_denied": "denied",
     "outcome_rejected": "rejected",
-    "usage_line": "LLM usage: {requests} request(s), {input} input tokens, "
-    "{output} output tokens, {cost}",
+    "usage_line": "LLM usage: {values}",
+    "usage_values": "{requests} request(s), {input} input tokens, {output} output tokens, {cost}",
     "cost_known": "cost ${cost:.4f}",
     "cost_partial": "cost at least ${cost:.4f} (price unknown for some requests)",
     "cost_unknown": "cost unknown",
@@ -69,9 +69,44 @@ Commands:
   /servers    Show servers
   /usage      Show LLM tokens, cost and context size
   /clear      Clear the conversation and the masking map
+  /export [--masked] [FILE]
+              Write the session report in Markdown
   /help       Show this help
   /exit       End the session
 Ctrl+C stops the current answer. Ctrl+D (Ctrl+Z then Enter on Windows) ends the session.""",
+    "report_title": "Harness for VTOM session report",
+    "report_field": "Field",
+    "report_value": "Value",
+    "report_started": "Session start",
+    "report_exported": "Export",
+    "report_model": "Model",
+    "report_servers": "Servers",
+    "report_turns": "Questions",
+    "report_actions": "Actions",
+    "report_action_counts": "{total} ({ok} ok, {error} error, {denied} denied, "
+    "{rejected} rejected, {approved} approved by the user)",
+    "report_usage": "LLM usage",
+    "report_version": "Harness version",
+    "report_masked_note": "Sensitive values are masked (<HOST_1>, <IP_1>...).",
+    "report_empty": "No question in this session.",
+    "report_turn_meta": "{start} - {end} · server {server} ({mode})",
+    "report_question": "Question",
+    "report_answer": "Answer",
+    "report_notice": "Notice:",
+    "report_no_answer": "No answer.",
+    "report_time": "time",
+    "report_decision": "approval",
+    "report_outcome": "outcome",
+    "report_duration": "duration",
+    "report_approved": "approved",
+    "report_action": "Action {number}: {tool}",
+    "report_arguments": "Arguments",
+    "report_invalid_arguments": "Invalid arguments (not a JSON object).",
+    "report_result": "Result",
+    "report_cut": "[report: {count} characters omitted]",
+    "report_written": "Report written: {path}",
+    "export_usage": "Usage: /export [--masked] [FILE]",
+    "web_export": "Export",
     "web_title": "Harness for VTOM",
     "web_placeholder": "Ask a question about VTOM (Enter to send, Shift+Enter for a new line)",
     "web_send": "Send",
@@ -136,7 +171,8 @@ FR: dict[str, str] = {
     "outcome_error": "erreur",
     "outcome_denied": "interdit",
     "outcome_rejected": "refusé",
-    "usage_line": "Usage LLM : {requests} requête(s), {input} tokens en entrée, "
+    "usage_line": "Usage LLM : {values}",
+    "usage_values": "{requests} requête(s), {input} tokens en entrée, "
     "{output} tokens en sortie, {cost}",
     "cost_known": "coût {cost:.4f} $",
     "cost_partial": "coût d'au moins {cost:.4f} $ (prix inconnu pour certaines requêtes)",
@@ -151,9 +187,44 @@ Commandes :
   /servers    Affiche les serveurs
   /usage      Affiche les tokens, le coût et la taille du contexte
   /clear      Efface la conversation et la table de masquage
+  /export [--masked] [FICHIER]
+              Écrit le compte rendu de la session en Markdown
   /help       Affiche cette aide
   /exit       Termine la session
 Ctrl+C arrête la réponse en cours. Ctrl+D (Ctrl+Z puis Entrée sous Windows) termine la session.""",
+    "report_title": "Compte rendu de session du harnais VTOM",
+    "report_field": "Champ",
+    "report_value": "Valeur",
+    "report_started": "Début de session",
+    "report_exported": "Export",
+    "report_model": "Modèle",
+    "report_servers": "Serveurs",
+    "report_turns": "Questions",
+    "report_actions": "Actions",
+    "report_action_counts": "{total} ({ok} ok, {error} en erreur, {denied} interdite(s), "
+    "{rejected} refusée(s), {approved} validée(s) par l'utilisateur)",
+    "report_usage": "Usage LLM",
+    "report_version": "Version du harnais",
+    "report_masked_note": "Les valeurs sensibles sont masquées (<HOST_1>, <IP_1>...).",
+    "report_empty": "Aucune question dans cette session.",
+    "report_turn_meta": "{start} - {end} · serveur {server} ({mode})",
+    "report_question": "Question",
+    "report_answer": "Réponse",
+    "report_notice": "Avis :",
+    "report_no_answer": "Pas de réponse.",
+    "report_time": "heure",
+    "report_decision": "validation",
+    "report_outcome": "résultat",
+    "report_duration": "durée",
+    "report_approved": "validée",
+    "report_action": "Action {number} : {tool}",
+    "report_arguments": "Arguments",
+    "report_invalid_arguments": "Arguments invalides (pas un objet JSON).",
+    "report_result": "Résultat",
+    "report_cut": "[compte rendu : {count} caractères omis]",
+    "report_written": "Compte rendu écrit : {path}",
+    "export_usage": "Utilisation : /export [--masked] [FICHIER]",
+    "web_export": "Exporter",
     "web_title": "Harnais VTOM",
     "web_placeholder": "Posez une question sur VTOM "
     "(Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)",

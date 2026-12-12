@@ -172,3 +172,18 @@ def test_snapshot(tmp_path: Path) -> None:
     server = snap["servers"][0]
     assert server["production"] is True
     assert server["status_text"] == "en ligne"
+
+
+async def test_export(tmp_path: Path) -> None:
+    state = _state(tmp_path, "read_only", LLMResponse(text="All fine"))
+    async with _client(state) as client:
+        assert (await client.get("/api/export", headers={"X-HFV-Token": "bad"})).status_code == 403
+        await client.post("/api/ask", json={"text": "Status?"})
+        assert state.turn is not None
+        await state.turn
+        resp = await client.get("/api/export")
+    assert resp.status_code == 200
+    assert resp.headers["content-type"].startswith("text/markdown")
+    assert 'filename="hfv-report-' in resp.headers["content-disposition"]
+    assert resp.text.startswith("# Compte rendu de session du harnais VTOM")
+    assert "All fine" in resp.text

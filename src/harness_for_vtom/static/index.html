@@ -90,6 +90,7 @@
   <span id="mode" class="badge test"></span>
   <span class="spacer"></span>
   <span id="usage"></span>
+  <button id="export" type="button"></button>
   <button id="clear"></button>
   <span id="conn"></span>
 </header>
@@ -197,6 +198,7 @@ function handle(ev) {
       $("server-label").textContent = L.web_server;
       input.placeholder = L.web_placeholder; $("send").textContent = L.web_send;
       $("stop").textContent = L.web_stop; $("clear").textContent = L.web_clear;
+      $("export").textContent = L.web_export;
       log.textContent = ""; thinking = null;
       break;
     case "state": renderState(ev); break;
@@ -248,6 +250,16 @@ input.addEventListener("input", () => {
   input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 200) + "px";
 });
 $("stop").onclick = () => post("/api/cancel");
+$("export").onclick = async () => {
+  const r = await fetch("/api/export", {headers: {"X-HFV-Token": token}});
+  if (!r.ok) { add(el("div", "msg error", (L.error || "Error:") + " " + r.statusText)); return; }
+  const name = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
+  const link = el("a");
+  link.href = URL.createObjectURL(await r.blob());
+  link.download = name ? name[1] : "hfv-report.md";
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
 $("clear").onclick = () => post("/api/command", {name: "clear"});
 $("server").onchange = (e) => post("/api/command", {name: "use", server: e.target.value});
 connect();

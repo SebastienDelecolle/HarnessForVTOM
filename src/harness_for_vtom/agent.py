@@ -7,6 +7,7 @@ import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from importlib import resources
+from pathlib import Path
 from typing import Any
 
 from . import guards
@@ -15,9 +16,11 @@ from .config import HarnessConfig, check_env_vars
 from .contract import CLASSIC, CODE_MODE
 from .errors import HarnessError, LLMError
 from .guards import Decision
+from .i18n import Messages
 from .llm import LLMClient, LLMResponse, ToolCall, mcp_tool_to_openai
 from .masking import Masker
 from .mcp_manager import MCPManager, ServerState
+from .report import Action, Transcript, Turn, now, render_report, write_report
 
 # Called with (server_label, server_mode, tool_name, unmasked_arguments). Returns approval.
 ApprovalCallback = Callable[[str, str, str, dict[str, Any]], Awaitable[bool]]
@@ -49,6 +52,23 @@ class SessionUsage:
         else:
             self.cost_usd += response.usage.cost_usd
 
+    def text(self, messages: Messages, *, label: bool = True) -> str:
+        """One line with the totals, in the interface language."""
+        if self.cost_known:
+            cost = messages("cost_known", cost=self.cost_usd)
+        elif self.cost_usd:
+            cost = messages("cost_partial", cost=self.cost_usd)
+        else:
+            cost = messages("cost_unknown")
+        values = messages(
+            "usage_values",
+            requests=self.requests,
+            input=self.input_tokens,
+            output=self.output_tokens,
+            cost=cost,
+        )
+        return messages("usage_line", values=values) if label else values
+
 
 # Called with (tool_name, outcome, detail) after each tool call, for display only.
 # outcome: "ok", "error", "denied" or "rejected".
@@ -79,6 +99,8 @@ class Agent:
         self.on_tool: ToolCallback | None = None
         self.on_notice: NoticeCallback | None = None
         self.usage = SessionUsage()
+        self.transcript = Transcript()
+        """Record of the whole session for the report. Not cleared by reset()."""
         self.context_budget = self._compute_budget()
 
     def _compute_budget(self) -> int:
@@ -131,18 +153,31 @@ class Agent:
         On an LLM or harness error the turn is removed from the history, an audit
         record is written and the error is raised to the caller."""
         state = self._mcp.active
+        cfg = state.config
+        turn = Turn(now(), cfg.id, cfg.label, cfg.mode.value, user_message)
+        self.transcript.turns.append(turn)
         first_turn = not self.history
         user = {"role": "user", "content": self._masker.mask(user_message)}
         try:
-            return await self._run_turn(state, user)
+            answer = await self._run_turn(state, user)
+            turn.answer = answer
+            return answer
         except HarnessError as exc:
             self._rollback(user, first_turn)
             self._audit_event("error", state, error=str(exc), error_type=type(exc).__name__)
+            turn.error = str(exc)
+            raise
+        except Exception as exc:
+            self._rollback(user, first_turn)
+            turn.error = f"{type(exc).__name__}: {exc}"
             raise
         except BaseException:
-            # Interrupted (Ctrl+C) or unexpected error: keep the history consistent.
+            # Interrupted (Ctrl+C or Stop): keep the history consistent.
             self._rollback(user, first_turn)
+            turn.interrupted = True
             raise
+        finally:
+            turn.ended = now()
 
     def _rollback(self, user: dict[str, Any], first_turn: bool) -> None:
         """Remove the current turn. Trimming may have moved it, so find it by identity."""
@@ -252,10 +287,29 @@ class Agent:
             parts.append(f"{dropped_turns} oldest exchange(s) removed")
         if removed_results:
             parts.append(f"{removed_results} old tool result(s) removed")
+        notice = f"Context limit reached: {', '.join(parts)}."
+        if self.transcript.current is not None:
+            self.transcript.current.notices.append(notice)
         if self.on_notice is not None:
-            self.on_notice(f"Context limit reached: {', '.join(parts)}.")
+            self.on_notice(notice)
 
-    def _notify(self, tool: str, outcome: str, detail: str = "") -> None:
+    def _notify(
+        self,
+        tool: str,
+        outcome: str,
+        detail: str,
+        arguments: dict[str, Any] | None,
+        *,
+        approved: bool = False,
+        result: str | None = None,
+        duration_ms: int | None = None,
+    ) -> None:
+        """Record the action for the report and show it to the user."""
+        turn = self.transcript.current
+        if turn is not None:
+            turn.actions.append(
+                Action(now(), tool, arguments, outcome, detail, approved, result, duration_ms)
+            )
         if self.on_tool is not None:
             self.on_tool(tool, outcome, detail)
 
@@ -264,7 +318,7 @@ class Agent:
         cfg = state.config
         if call.arguments is None:
             self._audit_tool("tool_denied", state, call, {}, "deny", reason="invalid JSON")
-            self._notify(call.name, "error", "invalid JSON arguments")
+            self._notify(call.name, "error", "invalid JSON arguments", None)
             return "Error: invalid arguments: the arguments must be a JSON object."
 
         # a. Unmask arguments.
@@ -273,14 +327,14 @@ class Agent:
         tool = state.tool(call.name)
         if tool is None:
             self._audit_tool("tool_denied", state, call, arguments, "deny", reason="unknown tool")
-            self._notify(call.name, "error", "unknown tool")
+            self._notify(call.name, "error", "unknown tool", arguments)
             return f"Error: tool {call.name} does not exist on server {cfg.label}."
 
         # b. Validate arguments against the tool schema.
         error = guards.validate_arguments(arguments, tool.input_schema)
         if error is not None:
             self._audit_tool("tool_denied", state, call, arguments, "deny", reason=error)
-            self._notify(call.name, "error", error)
+            self._notify(call.name, "error", error, arguments)
             return f"Error: {self._masker.mask(error)}"
 
         # c. Apply guards. Ask approval if needed.
@@ -302,7 +356,7 @@ class Agent:
                     f"on server {cfg.label}."
                 )
             self._audit_tool("tool_denied", state, call, arguments, "deny", reason=reason)
-            self._notify(call.name, "denied", reason)
+            self._notify(call.name, "denied", reason, arguments)
             return message
         if decision is Decision.ASK:
             assert self._approve is not None
@@ -310,7 +364,7 @@ class Agent:
             audit_decision = "approved" if approved else "rejected"
             self._audit_tool("approval", state, call, arguments, audit_decision)
             if not approved:
-                self._notify(call.name, "rejected", "rejected by the user")
+                self._notify(call.name, "rejected", "rejected by the user", arguments)
                 return f"The user rejected the call to tool {call.name}. The call was not made."
 
         # d. Call the tool on the active server.
@@ -336,7 +390,15 @@ class Agent:
             result_status="error" if is_error else "ok",
             duration_ms=duration_ms,
         )
-        self._notify(call.name, "error" if is_error else "ok", f"{duration_ms} ms")
+        self._notify(
+            call.name,
+            "error" if is_error else "ok",
+            f"{duration_ms} ms",
+            arguments,
+            approved=audit_decision == "approved",
+            result=text,
+            duration_ms=duration_ms,
+        )
         # f. Mask the result (appended to the history by the caller).
         return self._masker.mask(text)
 
@@ -391,6 +453,23 @@ class Session:
         audit.write("session_start", forced_model=forced)
         await mcp.connect_all()
         return cls(config, llm, mcp, audit, agent, forced)
+
+    def report(self, messages: Messages, *, masked: bool = False) -> str:
+        """Markdown report of the session (SPEC §9.3)."""
+        masker = Masker.from_config(self.config.masking) if masked else None
+        return render_report(
+            self.agent.transcript,
+            messages,
+            model=self.llm.model,
+            usage_line=self.agent.usage.text(messages, label=False),
+            masker=masker,
+        )
+
+    def export_report(self, path: Path, messages: Messages, *, masked: bool = False) -> Path:
+        """Write the report to a file and audit it. Return the absolute path."""
+        written = write_report(path, self.report(messages, masked=masked))
+        self.audit.write("report_export", file=str(written), masked=masked)
+        return written
 
     async def close(self) -> None:
         self.audit.write("session_end")

@@ -80,9 +80,11 @@ hfv web            # interface web locale dans le navigateur
 
 `hfv web` ouvre une page sur `http://127.0.0.1:8765`. Elle écoute seulement sur ce PC et exige le jeton aléatoire de l'URL de démarrage. Options : `--port`, `--server`, `--no-browser`. Ctrl+C dans le terminal l'arrête.
 
-En session `chat` : `/use <id>`, `/servers`, `/usage`, `/clear`, `/help`, `/exit`. Ctrl+C arrête la réponse en cours.
+En session `chat` : `/use <id>`, `/servers`, `/usage`, `/export`, `/clear`, `/help`, `/exit`. Ctrl+C arrête la réponse en cours.
 
 Une longue session reste dans la fenêtre de contexte du modèle : les échanges les plus anciens sont retirés en premier, avec un message. `/usage` affiche les tokens, le coût et la taille du contexte.
+
+`/export [--masked] [FICHIER]` écrit un compte rendu Markdown de la session : questions, actions avec arguments et résultats, validations, réponses. Utilisez-le pour un compte rendu d'incident. Le compte rendu contient les valeurs réelles ; `--masked` remplace les noms d'hôtes, adresses IP et e-mails par des marqueurs. Aussi : `hfv ask ... --report FICHIER` et le bouton **Exporter** de `hfv web`.
 
 Sur un serveur `supervised`, chaque outil d'action (par exemple `hold_job`) demande une validation : `[y] approve once / [n] deny`.
 

@@ -27,6 +27,7 @@ from .errors import HarnessError, NoServerError
 from .guards import is_production
 from .i18n import Messages
 from .mcp_manager import ServerStatus
+from .report import default_filename
 
 KEEPALIVE_S = 15.0
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
@@ -91,21 +92,7 @@ class WebState:
         }
 
     def usage_text(self) -> str:
-        u = self.session.agent.usage
-        t = self.messages
-        if u.cost_known:
-            cost = t("cost_known", cost=u.cost_usd)
-        elif u.cost_usd:
-            cost = t("cost_partial", cost=u.cost_usd)
-        else:
-            cost = t("cost_unknown")
-        return t(
-            "usage_line",
-            requests=u.requests,
-            input=u.input_tokens,
-            output=u.output_tokens,
-            cost=cost,
-        )
+        return self.session.agent.usage.text(self.messages)
 
     # -- agent callbacks --------------------------------------------------------
 
@@ -202,6 +189,7 @@ UI_KEYS = (
     "web_send",
     "web_stop",
     "web_clear",
+    "web_export",
     "web_server",
     "web_approve",
     "web_deny",
@@ -331,6 +319,22 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         state.cancel_turn()
         return JSONResponse({"ok": True})
 
+    async def export(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        masked = request.query_params.get("masked") == "1"
+        text = state.session.report(state.messages, masked=masked)
+        state.session.audit.write("report_export", file=None, masked=masked)
+        return Response(
+            text,
+            media_type="text/markdown; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{default_filename()}"',
+                "Cache-Control": "no-store",
+            },
+        )
+
     async def command(request: Request) -> Response:
         refused = guard(request)
         if refused is not None:
@@ -360,6 +364,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             Route("/api/approve", approve, methods=["POST"]),
             Route("/api/cancel", cancel, methods=["POST"]),
             Route("/api/command", command, methods=["POST"]),
+            Route("/api/export", export),
         ]
     )
 
