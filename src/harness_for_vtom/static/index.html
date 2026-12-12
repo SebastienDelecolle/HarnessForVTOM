@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness for VTOM</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1c2430; --muted: #667085; --line: #e3e7ee;
+    --accent: #2457c5; --accent-text: #ffffff; --user: #e8effc; --ok: #1d7a46; --bad: #b42318;
+    --warn: #b54708; --code: #f2f4f7; --prod: #b42318; --test: #2457c5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151b; --panel: #1a1f27; --text: #e6e9ef; --muted: #98a2b3; --line: #2b323d;
+      --accent: #6f9cff; --accent-text: #0b1020; --user: #1f2b42; --ok: #4cc38a; --bad: #f97066;
+      --warn: #fdb022; --code: #11151c; --prod: #f97066; --test: #6f9cff;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; font-weight: 600; }
+  header label { color: var(--muted); font-size: 13px; }
+  select, button, textarea { font: inherit; color: inherit; }
+  select {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px;
+  }
+  .badge {
+    font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid currentColor;
+  }
+  .badge.prod { color: var(--prod); }
+  .badge.test { color: var(--test); }
+  .spacer { flex: 1; }
+  #usage { color: var(--muted); font-size: 12px; }
+  #conn { font-size: 12px; color: var(--bad); }
+  main { flex: 1; overflow-y: auto; padding: 16px; }
+  #log { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+  .msg { padding: 10px 14px; border-radius: 10px; background: var(--panel);
+         border: 1px solid var(--line); overflow-wrap: anywhere; }
+  .msg.user { background: var(--user); align-self: flex-end; max-width: 80%; white-space: pre-wrap; }
+  .msg.answer > :first-child { margin-top: 0; }
+  .msg.answer > :last-child { margin-bottom: 0; }
+  .msg.answer table { border-collapse: collapse; }
+  .msg.answer th, .msg.answer td { border: 1px solid var(--line); padding: 4px 8px; }
+  .msg pre, .msg code { background: var(--code); border-radius: 6px; font-size: 13px; }
+  .msg pre { padding: 10px; overflow-x: auto; }
+  .tool { font-size: 13px; color: var(--muted); padding-left: 4px; }
+  .tool .ok { color: var(--ok); } .tool .error, .tool .denied { color: var(--bad); }
+  .tool .rejected { color: var(--warn); }
+  .notice { font-size: 13px; color: var(--warn); padding-left: 4px; }
+  .error { color: var(--bad); border-color: var(--bad); }
+  .approval { border: 2px solid var(--warn); }
+  .approval.prod { border-color: var(--prod); }
+  .approval h3 { margin: 0 0 6px; font-size: 14px; }
+  .approval pre { white-space: pre-wrap; margin: 4px 0; }
+  .approval .key { font-weight: 600; font-size: 13px; margin-top: 6px; }
+  .approval .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .approval .result { margin-top: 8px; font-weight: 600; }
+  button {
+    border: 1px solid var(--line); background: var(--panel); border-radius: 8px;
+    padding: 6px 14px; cursor: pointer;
+  }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button.danger { color: var(--bad); border-color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  footer { background: var(--panel); border-top: 1px solid var(--line); padding: 12px 16px; }
+  #composer { max-width: 900px; margin: 0 auto; display: flex; gap: 8px; align-items: flex-end; }
+  textarea {
+    flex: 1; resize: none; min-height: 44px; max-height: 200px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg);
+  }
+  .thinking { color: var(--muted); font-size: 13px; padding-left: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">Harness for VTOM</h1>
+  <label for="server" id="server-label">Server</label>
+  <select id="server"></select>
+  <span id="mode" class="badge test"></span>
+  <span class="spacer"></span>
+  <span id="usage"></span>
+  <button id="clear"></button>
+  <span id="conn"></span>
+</header>
+<main id="scroll"><div id="log"></div></main>
+<footer>
+  <form id="composer">
+    <textarea id="input" rows="1"></textarea>
+    <button id="send" class="primary" type="submit"></button>
+    <button id="stop" class="danger" type="button" hidden></button>
+  </form>
+</footer>
+<script>
+"use strict";
+// The token comes in the URL once, then stays in this tab only (sessionStorage).
+const urlToken = new URLSearchParams(location.search).get("token");
+if (urlToken) sessionStorage.setItem("hfv-token", urlToken);
+const token = sessionStorage.getItem("hfv-token") || "";
+history.replaceState(null, "", location.pathname);  // keep the token out of the address bar
+const $ = (id) => document.getElementById(id);
+const log = $("log"), scroll = $("scroll"), input = $("input");
+let L = {}, busy = false, servers = [], active = null, thinking = null;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function add(node) {
+  const atBottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80;
+  log.insertBefore(node, thinking && thinking.parentNode === log ? thinking : null);
+  if (atBottom) scroll.scrollTop = scroll.scrollHeight;
+}
+async function post(path, data) {
+  const r = await fetch(path, {
+    method: "POST",
+    headers: {"Content-Type": "application/json", "X-HFV-Token": token},
+    body: JSON.stringify(data || {}),
+  });
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { msg = (await r.json()).error || msg; } catch (e) {}
+    add(el("div", "msg error", (L.error || "Error:") + " " + msg));
+  }
+  return r.ok;
+}
+function setBusy(value) {
+  busy = value;
+  $("send").hidden = value; $("stop").hidden = !value;
+  $("server").disabled = value; $("clear").disabled = value;
+  if (value && !thinking) {
+    thinking = el("div", "thinking", "…");
+    log.appendChild(thinking);
+    scroll.scrollTop = scroll.scrollHeight;
+  } else if (!value && thinking) {
+    thinking.remove(); thinking = null;
+  }
+}
+function renderState(s) {
+  servers = s.servers; active = s.active;
+  const sel = $("server");
+  sel.textContent = "";
+  if (!active) sel.appendChild(el("option", "", "—"));
+  for (const srv of servers) {
+    const o = el("option", "", `${srv.label} (${srv.status_text})`);
+    o.value = srv.id;
+    o.disabled = srv.status === "rejected";
+    o.selected = srv.id === active;
+    if (srv.reason) o.title = srv.reason;
+    sel.appendChild(o);
+  }
+  const cur = servers.find((x) => x.id === active);
+  const mode = $("mode");
+  mode.textContent = cur ? cur.mode + (cur.code_mode ? " · code mode" : "") : (L.web_no_server || "");
+  mode.className = "badge " + (cur && cur.production ? "prod" : "test");
+  $("usage").textContent = s.usage;
+  setBusy(s.busy);
+}
+function renderApproval(ev) {
+  const box = el("div", "msg approval" + (ev.production ? " prod" : ""));
+  box.id = "approval-" + ev.id;
+  box.appendChild(el("h3", "", `${ev.label} (${ev.mode}) — ${ev.tool}`));
+  box.appendChild(el("div", "key", L.approval_arguments.trim()));
+  for (const [key, value] of Object.entries(ev.arguments)) {
+    box.appendChild(el("div", "key", key));
+    const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+    box.appendChild(el("pre", "", text));
+  }
+  const actions = el("div", "actions");
+  const yes = el("button", "primary", L.web_approve);
+  const no = el("button", "danger", L.web_deny);
+  yes.type = no.type = "button";
+  yes.onclick = () => { yes.disabled = no.disabled = true; post("/api/approve", {id: ev.id, approved: true}); };
+  no.onclick = () => { yes.disabled = no.disabled = true; post("/api/approve", {id: ev.id, approved: false}); };
+  actions.append(yes, no);
+  box.appendChild(actions);
+  add(box);
+  yes.focus();
+}
+function handle(ev) {
+  switch (ev.type) {
+    case "hello":
+      L = ev.labels; document.documentElement.lang = ev.language;
+      $("title").textContent = L.web_title; document.title = L.web_title;
+      $("server-label").textContent = L.web_server;
+      input.placeholder = L.web_placeholder; $("send").textContent = L.web_send;
+      $("stop").textContent = L.web_stop; $("clear").textContent = L.web_clear;
+      log.textContent = ""; thinking = null;
+      break;
+    case "state": renderState(ev); break;
+    case "clear": log.textContent = ""; thinking = null; setBusy(busy); break;
+    case "user": add(el("div", "msg user", ev.text)); break;
+    case "answer": {
+      const d = el("div", "msg answer");
+      d.innerHTML = ev.html;  // rendered by the server with raw HTML disabled
+      for (const a of d.querySelectorAll("a")) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+      add(d);
+      break;
+    }
+    case "tool": {
+      const d = el("div", "tool");
+      d.append(L.tool + " ", el("strong", "", ev.tool), " ", el("span", ev.outcome, ev.outcome_text));
+      if (ev.detail) d.append(" · " + ev.detail);
+      add(d);
+      break;
+    }
+    case "approval": renderApproval(ev); break;
+    case "approval_done": {
+      const box = $("approval-" + ev.id);
+      if (box) {
+        box.querySelector(".actions")?.remove();
+        box.appendChild(el("div", "result", ev.approved ? L.web_approved : L.web_denied));
+      }
+      break;
+    }
+    case "notice": add(el("div", "notice", ev.text)); break;
+    case "error": add(el("div", "msg error", (L.error || "Error:") + " " + ev.text)); break;
+  }
+}
+function connect() {
+  const source = new EventSource("/events?token=" + encodeURIComponent(token));
+  source.onopen = () => { $("conn").textContent = ""; };
+  source.onmessage = (m) => handle(JSON.parse(m.data));
+  source.onerror = () => { $("conn").textContent = L.web_disconnected || "Disconnected"; };
+}
+$("composer").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text || busy) return;
+  if (await post("/api/ask", {text})) { input.value = ""; input.style.height = ""; }
+});
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); }
+});
+input.addEventListener("input", () => {
+  input.style.height = "auto"; input.style.height = Math.min(input.scrollHeight, 200) + "px";
+});
+$("stop").onclick = () => post("/api/cancel");
+$("clear").onclick = () => post("/api/command", {name: "clear"});
+$("server").onchange = (e) => post("/api/command", {name: "use", server: e.target.value});
+connect();
+input.focus();
+</script>
+</body>
+</html>

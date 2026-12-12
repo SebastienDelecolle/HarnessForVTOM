@@ -30,7 +30,7 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 - An MCP server implementation. The harness contains **only the client side**.
 - MCP servers that are not VTOM servers.
 - LLMs without native function calling.
-- Web, Teams or other interfaces.
+- Remote web, Teams or other interfaces. A **local** web interface is in scope (§10.4).
 
 ---
 
@@ -71,6 +71,7 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 | `audit` | Write audit records | `config` |
 | `agent` | Run the conversation loop | all of the above |
 | `cli` | User interface | `agent`, `config` |
+| `web` | Local web interface (§10.4) | `agent`, `config`, `i18n` |
 
 **Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`.
 
@@ -430,6 +431,7 @@ Each trim writes a `context_trim` audit record and shows a notice to the user.
 | `hfv ask "QUESTION" [--server ID]` | Ask one question, print the answer, exit |
 | `hfv servers` | Show servers: status, contract version, tool count |
 | `hfv check` | Validate config, env variables, LLM capability, server contracts |
+| `hfv web [--server ID] [--port N]` | Start the local web interface (§10.4) |
 | `hfv --version` | Show version |
 
 Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
@@ -455,6 +457,20 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 | 3 | LLM not compatible |
 | 4 | No VTOM server available |
 
+### 10.4 Local web interface
+
+`hfv web [--server ID] [--port 8765] [--no-browser]` starts a web page for the same agent.
+
+- The server listens on **127.0.0.1** only. Other computers cannot connect.
+- At each start, the harness creates a random **token** and opens `http://127.0.0.1:PORT/?token=...`. The page keeps the token in the browser tab only.
+- Every request to `/events` and `/api/*` must carry the token. The `Host` header must be `127.0.0.1:PORT` or `localhost:PORT`, and an `Origin` header, if present, must match. Other requests get **403**.
+- One user and one conversation. A page reload shows the conversation again.
+- Events go to the page with Server-Sent Events. Actions use `POST` with JSON.
+- Answers are converted from Markdown to HTML on the server, with raw HTML disabled.
+- Approval (§6.2) uses two buttons: approve once, deny. **Stop** cancels the answer and denies a pending approval.
+- The page uses no external resource (no CDN). It works without Internet access.
+- Ctrl+C in the terminal stops the server and closes the session.
+
 ---
 
 ## 11. Quality and release
@@ -471,6 +487,6 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 ## 12. Open points for later versions
 
 - Summarise history on server switch (instead of clear).
-- Additional interfaces (web, Teams).
+- Additional interfaces (remote web, Teams).
 - Evaluation suite with anonymised real incidents.
 - Optional session export (Markdown report of an investigation).

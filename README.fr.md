@@ -75,7 +75,10 @@ Pour garder une variable entre les sessions, utilise `setx NOM "valeur"`, puis o
 ```bash
 hfv chat --server vtom_test
 hfv ask "Pourquoi le job BACKUP_DB est-il en erreur ?" --server vtom_prod
+hfv web            # interface web locale dans le navigateur
 ```
+
+`hfv web` ouvre une page sur `http://127.0.0.1:8765`. Elle écoute seulement sur ce PC et exige le jeton aléatoire de l'URL de démarrage. Options : `--port`, `--server`, `--no-browser`. Ctrl+C dans le terminal l'arrête.
 
 En session `chat` : `/use <id>`, `/servers`, `/usage`, `/clear`, `/help`, `/exit`. Ctrl+C arrête la réponse en cours.
 

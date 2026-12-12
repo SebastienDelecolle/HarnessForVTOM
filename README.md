@@ -85,7 +85,10 @@ To keep a variable across sessions, use `setx NAME "value"`, then open a new win
 hfv chat --server vtom_test
 hfv ask "Why did job BACKUP_DB fail last night?" --server vtom_prod
 hfv servers
+hfv web            # local web interface in the browser
 ```
+
+`hfv web` opens a page on `http://127.0.0.1:8765`. It listens on this computer only and needs the random token in the start URL. Options: `--port`, `--server`, `--no-browser`. Ctrl+C in the terminal stops it.
 
 In a chat session: `/use <id>`, `/servers`, `/usage`, `/clear`, `/help`, `/exit`. Ctrl+C stops the current answer.
 

@@ -72,6 +72,21 @@ Commands:
   /help       Show this help
   /exit       End the session
 Ctrl+C stops the current answer. Ctrl+D (Ctrl+Z then Enter on Windows) ends the session.""",
+    "web_title": "Harness for VTOM",
+    "web_placeholder": "Ask a question about VTOM (Enter to send, Shift+Enter for a new line)",
+    "web_send": "Send",
+    "web_stop": "Stop",
+    "web_clear": "New conversation",
+    "web_server": "Server",
+    "web_approve": "Approve once",
+    "web_deny": "Deny",
+    "web_approved": "Approved",
+    "web_denied": "Denied",
+    "web_disconnected": "Disconnected. Is hfv web still running?",
+    "web_busy": "an answer is already in progress.",
+    "web_no_server": "no active server. Choose a server.",
+    "web_started": "Web interface: {url}",
+    "web_stop_hint": "Press Ctrl+C to stop the web interface.",
 }
 
 FR: dict[str, str] = {
@@ -139,6 +154,22 @@ Commandes :
   /help       Affiche cette aide
   /exit       Termine la session
 Ctrl+C arrête la réponse en cours. Ctrl+D (Ctrl+Z puis Entrée sous Windows) termine la session.""",
+    "web_title": "Harnais VTOM",
+    "web_placeholder": "Posez une question sur VTOM "
+    "(Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)",
+    "web_send": "Envoyer",
+    "web_stop": "Arrêter",
+    "web_clear": "Nouvelle conversation",
+    "web_server": "Serveur",
+    "web_approve": "Valider une fois",
+    "web_deny": "Refuser",
+    "web_approved": "Validé",
+    "web_denied": "Refusé",
+    "web_disconnected": "Déconnecté. hfv web est-il toujours lancé ?",
+    "web_busy": "une réponse est déjà en cours.",
+    "web_no_server": "aucun serveur actif. Choisissez un serveur.",
+    "web_started": "Interface web : {url}",
+    "web_stop_hint": "Appuyez sur Ctrl+C pour arrêter l'interface web.",
 }
 
 CATALOGS: dict[str, dict[str, str]] = {"en": EN, "fr": FR}

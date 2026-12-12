@@ -498,6 +498,78 @@ async def _slash(session: Session, line: str) -> bool:
 
 
 @app.command()
+def web(
+    config: ConfigOpt = None,
+    server: ServerOpt = None,
+    force: ForceOpt = False,
+    port: Annotated[int, typer.Option("--port", "-p", help="Local port.")] = 8765,
+    no_browser: Annotated[
+        bool, typer.Option("--no-browser", help="Do not open the web browser.")
+    ] = False,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Start the local web interface on http://127.0.0.1:PORT."""
+    cfg = _setup(config, verbose=verbose)
+    _run(_web(cfg, server, force, port, not no_browser))
+
+
+async def _web(
+    cfg: HarnessConfig, server: str | None, force: bool, port: int, open_browser: bool
+) -> int:
+    import webbrowser
+
+    import uvicorn
+
+    from .web import WebState, create_app
+
+    holder: list[WebState] = []
+
+    async def approve(label: str, mode: str, tool: str, arguments: dict[str, Any]) -> bool:
+        return await holder[0].approve(label, mode, tool, arguments)
+
+    with err.status(_t("connecting")):
+        session = await Session.open(cfg, approve=approve, force=force)
+    try:
+        _show_model_warning(session)
+        console.print(_servers_table(session.mcp))
+        state = WebState(session=session, messages=_t)
+        holder.append(state)
+        session.agent.on_tool = state.on_tool
+        session.agent.on_notice = state.on_notice
+        wanted = server or cfg.default_server
+        if wanted is not None:
+            try:
+                await _activate(session, wanted)
+            except NoServerError as exc:
+                err.print(f"[yellow]{escape(str(exc))}[/]")
+        elif len(_online(session.mcp)) == 1:
+            await _activate(session, _online(session.mcp)[0])
+
+        app_ = create_app(state, port=port)
+        uv_config = uvicorn.Config(
+            app_,
+            host="127.0.0.1",
+            port=port,
+            log_level="info" if logging.getLogger().level <= logging.INFO else "warning",
+            timeout_graceful_shutdown=2,
+            lifespan="off",
+        )
+        uv_server = uvicorn.Server(uv_config)
+        url = f"http://127.0.0.1:{port}/?token={state.token}"
+        console.print(_t("web_started", url=url), markup=False, highlight=False)
+        console.print(f"[dim]{_t('web_stop_hint')}[/]")
+        if open_browser:
+            webbrowser.open(url)
+        await uv_server.serve()
+        state.cancel_turn()
+    finally:
+        if session.agent.usage.requests:
+            err.print(f"[dim]{escape(_usage_text(session.agent))}[/]")
+        await session.close()
+    return int(ExitCode.OK)
+
+
+@app.command()
 def ask(
     question: str,
     config: ConfigOpt = None,
