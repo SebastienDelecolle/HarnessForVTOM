@@ -51,6 +51,12 @@ class WebState:
     subscribers: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set)
     approvals: dict[str, asyncio.Future[bool]] = field(default_factory=dict)
     turn: asyncio.Task[None] | None = None
+    switching: bool = False
+    """True while a server switch asks the LLM for a summary."""
+
+    @property
+    def busy(self) -> bool:
+        return self.switching or (self.turn is not None and not self.turn.done())
 
     # -- events -----------------------------------------------------------------
 
@@ -87,7 +93,7 @@ class WebState:
             "type": "state",
             "servers": servers,
             "active": active,
-            "busy": self.turn is not None and not self.turn.done(),
+            "busy": self.busy,
             "usage": self.usage_text(),
         }
 
@@ -172,9 +178,26 @@ class WebState:
             raise NoServerError(f"unknown or disabled server: {server_id}")
         if state.status is ServerStatus.OFFLINE:
             await mcp.connect(server_id)
-        self.session.agent.switch_server(server_id)
+        self.switching = True
+        self.publish(self.snapshot(), keep=False)
+        try:
+            result = await self.session.agent.switch_server(server_id)
+        finally:
+            self.switching = False
         self.transcript.clear()
         self.publish({"type": "clear"}, keep=False)
+        if result.summary is not None:
+            self.publish(
+                {
+                    "type": "summary",
+                    "title": self.messages("summary_kept"),
+                    "html": render_markdown(result.summary),
+                }
+            )
+        elif result.error is not None:
+            self.publish(
+                {"type": "notice", "text": self.messages("summary_failed", error=result.error)}
+            )
 
     def clear(self) -> None:
         self.session.agent.reset()
@@ -292,7 +315,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         text = str((await body(request)).get("text", "")).strip()
         if not text:
             return JSONResponse({"error": "empty message"}, status_code=400)
-        if state.turn is not None and not state.turn.done():
+        if state.busy:
             return JSONResponse({"error": state.messages("web_busy")}, status_code=409)
         try:
             state.session.mcp.active  # noqa: B018 - raises if no server is active
@@ -341,7 +364,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             return refused
         data = await body(request)
         name = data.get("name")
-        if state.turn is not None and not state.turn.done():
+        if state.busy:
             return JSONResponse({"error": state.messages("web_busy")}, status_code=409)
         try:
             if name == "use":

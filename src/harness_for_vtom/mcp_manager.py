@@ -140,6 +140,10 @@ class MCPManager:
             raise NoServerError("no active server")
         return self.servers[self._active]
 
+    @property
+    def has_active(self) -> bool:
+        return self._active is not None
+
     # -- connection lifecycle -------------------------------------------------
 
     async def connect_all(self) -> None:

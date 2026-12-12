@@ -70,7 +70,8 @@ class AgentConfig(_Strict):
     max_tool_result_chars: int = 20000
     max_context_tokens: int | None = Field(default=None, gt=1000)
     """Token budget for the history sent to the LLM. None: computed from the model."""
-    on_server_switch: Literal["clear"] = "clear"
+    on_server_switch: Literal["summary", "clear"] = "summary"
+    """summary: carry a short summary of the conversation to the new server."""
 
 
 class MaskingRule(_Strict):

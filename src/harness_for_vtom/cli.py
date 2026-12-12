@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import sys
@@ -163,7 +164,13 @@ async def _activate(session: Session, server_id: str) -> None:
         raise NoServerError(f"unknown or disabled server: {server_id}")
     if state.status is ServerStatus.OFFLINE:
         await mcp.connect(server_id)
-    session.agent.switch_server(server_id)
+    with err.status(_t("summarising")) if _is_tty() else contextlib.nullcontext():
+        result = await session.agent.switch_server(server_id)
+    if result.summary is not None:
+        console.print(f"[dim]{escape(_t('summary_kept'))}[/]")
+        console.print(Markdown(result.summary), style="dim")
+    elif result.error is not None:
+        err.print(f"[yellow]{escape(_t('summary_failed', error=result.error))}[/]")
 
 
 def _print_active(session: Session) -> None:

@@ -131,7 +131,7 @@ agent:
   max_tool_iterations: 10
   max_tool_result_chars: 20000
   max_context_tokens: null              # null: computed from the model (§9.1)
-  on_server_switch: clear               # clear (v1 only)
+  on_server_switch: summary             # summary or clear (§5.2)
 
 masking:
   enabled: true
@@ -211,9 +211,20 @@ Selection order at startup:
 On `/use <id>`:
 
 1. Refuse if the server is offline or unknown.
-2. Clear the conversation history (`on_server_switch: clear`).
-3. Reload the tool list.
-4. Show: `Active server: <label> (<mode>)`.
+2. With `on_server_switch: summary` (default) and a conversation in progress, ask the LLM for a short summary of it (§5.2.1).
+3. Clear the conversation history and the masking map.
+4. Reload the tool list.
+5. Show the summary, if any, then: `Active server: <label> (<mode>)`.
+
+#### 5.2.1 Summary on server switch
+
+- The harness sends the conversation as plain text, **masked** and without tools, with the prompt `prompts/summary.md`. Each tool result is cut to 2,000 characters. The oldest part is cut if the text is larger than the context budget.
+- The summary is unmasked with the old masking map, then masked again with the new one.
+- The next system message contains the summary, marked as facts of the **previous** server. The LLM must check objects on the active server before any action.
+- `/clear` removes the summary.
+- If the LLM call fails, the harness clears the conversation and shows why. The switch is done.
+- The request counts in the usage (§9.2). Audit: `llm_request` with `purpose: summary`, then `server_switch` with `summary: true|false`.
+- `on_server_switch: clear` keeps the v1 behaviour: no summary.
 
 ### 5.3 VTOM MCP contract
 
@@ -373,6 +384,8 @@ One JSON object per line. Fields:
 | `input_tokens`, `output_tokens` | Tokens of one LLM request (`llm_request`) |
 | `cost_usd` | Cost of one LLM request, `null` if the price is unknown (`llm_request`) |
 | `tokens_before`, `tokens_after`, `budget`, `dropped_turns`, `removed_results` | History trimming (`context_trim`) |
+| `purpose` | `summary` for the summary request on server switch (`llm_request`) |
+| `previous_server_id`, `summary` | Previous server and summary kept (`server_switch`) |
 | `file`, `masked` | Report file (`null` for a web download) and masking (`report_export`) |
 
 The audit log **never** contains LLM API keys or MCP authentication headers.
@@ -452,10 +465,10 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 
 | Command | Action |
 |---|---|
-| `/use <id>` | Change active server (§5.2) |
+| `/use <id>` | Change active server and keep a summary (§5.2) |
 | `/servers` | Show servers |
 | `/usage` | Show LLM tokens, cost and context size |
-| `/clear` | Clear history and masking map |
+| `/clear` | Clear history, summary and masking map |
 | `/export [--masked] [FILE]` | Write the session report (§9.3) |
 | `/help` | Show commands |
 | `/exit` | End session |
@@ -500,6 +513,5 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 
 ## 12. Open points for later versions
 
-- Summarise history on server switch (instead of clear).
 - Additional interfaces (remote web, Teams).
 - Evaluation suite with anonymised real incidents.

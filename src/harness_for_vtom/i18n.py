@@ -61,14 +61,17 @@ EN: dict[str, str] = {
     "cost_unknown": "cost unknown",
     "context_line": "Context: about {tokens} tokens used, budget {budget} tokens",
     "cleared": "Conversation cleared.",
+    "summarising": "Summarising the conversation for the new server...",
+    "summary_kept": "Summary kept for the new server:",
+    "summary_failed": "No summary ({error}). The conversation is cleared.",
     "use_usage": "Usage: /use <id>",
     "unknown_command": "Unknown command: {command}. Type /help.",
     "help": """\
 Commands:
-  /use <id>   Change the active server (clears the conversation)
+  /use <id>   Change the active server (keeps a summary of the conversation)
   /servers    Show servers
   /usage      Show LLM tokens, cost and context size
-  /clear      Clear the conversation and the masking map
+  /clear      Clear the conversation, its summary and the masking map
   /export [--masked] [FILE]
               Write the session report in Markdown
   /help       Show this help
@@ -179,14 +182,17 @@ FR: dict[str, str] = {
     "cost_unknown": "coût inconnu",
     "context_line": "Contexte : environ {tokens} tokens utilisés, budget {budget} tokens",
     "cleared": "Conversation effacée.",
+    "summarising": "Résumé de la conversation pour le nouveau serveur...",
+    "summary_kept": "Résumé conservé pour le nouveau serveur :",
+    "summary_failed": "Pas de résumé ({error}). La conversation est effacée.",
     "use_usage": "Utilisation : /use <id>",
     "unknown_command": "Commande inconnue : {command}. Tapez /help.",
     "help": """\
 Commandes :
-  /use <id>   Change le serveur actif (efface la conversation)
+  /use <id>   Change le serveur actif (garde un résumé de la conversation)
   /servers    Affiche les serveurs
   /usage      Affiche les tokens, le coût et la taille du contexte
-  /clear      Efface la conversation et la table de masquage
+  /clear      Efface la conversation, son résumé et la table de masquage
   /export [--masked] [FICHIER]
               Écrit le compte rendu de la session en Markdown
   /help       Affiche cette aide

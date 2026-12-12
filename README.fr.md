@@ -82,6 +82,8 @@ hfv web            # interface web locale dans le navigateur
 
 En session `chat` : `/use <id>`, `/servers`, `/usage`, `/export`, `/clear`, `/help`, `/exit`. Ctrl+C arrête la réponse en cours.
 
+`/use <id>` (ou la liste des serveurs de `hfv web`) garde un court résumé de la conversation pour le nouveau serveur. Le LLM l'écrit à partir de la conversation masquée. Mettez `agent.on_server_switch: clear` pour repartir d'une conversation vide.
+
 Une longue session reste dans la fenêtre de contexte du modèle : les échanges les plus anciens sont retirés en premier, avec un message. `/usage` affiche les tokens, le coût et la taille du contexte.
 
 `/export [--masked] [FICHIER]` écrit un compte rendu Markdown de la session : questions, actions avec arguments et résultats, validations, réponses. Utilisez-le pour un compte rendu d'incident. Le compte rendu contient les valeurs réelles ; `--masked` remplace les noms d'hôtes, adresses IP et e-mails par des marqueurs. Aussi : `hfv ask ... --report FICHIER` et le bouton **Exporter** de `hfv web`.

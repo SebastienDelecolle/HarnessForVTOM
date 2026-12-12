@@ -58,6 +58,8 @@
   .tool .ok { color: var(--ok); } .tool .error, .tool .denied { color: var(--bad); }
   .tool .rejected { color: var(--warn); }
   .notice { font-size: 13px; color: var(--warn); padding-left: 4px; }
+  .summary { border-left: 3px solid var(--muted); color: var(--muted); font-size: 14px; }
+  .summary h3 { margin: 0 0 6px; font-size: 13px; }
   .error { color: var(--bad); border-color: var(--bad); }
   .approval { border: 2px solid var(--warn); }
   .approval.prod { border-color: var(--prod); }
@@ -228,6 +230,15 @@ function handle(ev) {
       break;
     }
     case "notice": add(el("div", "notice", ev.text)); break;
+    case "summary": {
+      const d = el("div", "msg summary");
+      d.appendChild(el("h3", "", ev.title));
+      const body = el("div");
+      body.innerHTML = ev.html;  // rendered by the server with raw HTML disabled
+      d.appendChild(body);
+      add(d);
+      break;
+    }
     case "error": add(el("div", "msg error", (L.error || "Error:") + " " + ev.text)); break;
   }
 }

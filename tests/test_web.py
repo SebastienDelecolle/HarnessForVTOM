@@ -34,7 +34,7 @@ def _state(tmp_path: Path, mode: str, *responses: LLMResponse) -> WebState:
     holder.append(state)
     agent.on_tool = state.on_tool
     agent.on_notice = state.on_notice
-    agent.switch_server("vtom_prod")
+    agent._mcp.use("vtom_prod")
     return state
 
 

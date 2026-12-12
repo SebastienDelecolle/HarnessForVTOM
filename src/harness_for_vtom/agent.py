@@ -28,6 +28,7 @@ ApprovalCallback = Callable[[str, str, str, dict[str, Any]], Awaitable[bool]]
 # Called with a short message when the history is trimmed, for display only.
 NoticeCallback = Callable[[str], None]
 
+SUMMARY_RESULT_CHARS = 2_000  # tool result size in the text sent for a summary
 FALLBACK_CONTEXT_TOKENS = 32_000  # used when LiteLLM does not know the model
 REMOVED_RESULT = "[result removed to fit the context window]"
 
@@ -70,6 +71,16 @@ class SessionUsage:
         return messages("usage_line", values=values) if label else values
 
 
+@dataclass
+class SwitchResult:
+    """Result of a server switch (SPEC §5.2)."""
+
+    summary: str | None = None
+    """Unmasked summary kept for the new server, if any."""
+    error: str | None = None
+    """Why no summary could be made, if the LLM call failed."""
+
+
 # Called with (tool_name, outcome, detail) after each tool call, for display only.
 # outcome: "ok", "error", "denied" or "rejected".
 ToolCallback = Callable[[str, str, str], None]
@@ -100,6 +111,8 @@ class Agent:
         self.on_notice: NoticeCallback | None = None
         self.usage = SessionUsage()
         self.transcript = Transcript()
+        self._carry_over: tuple[str, str] | None = None
+        """(previous server label, unmasked summary) for the next system message."""
         """Record of the whole session for the report. Not cleared by reset()."""
         self.context_budget = self._compute_budget()
 
@@ -122,16 +135,97 @@ class Agent:
         return [mcp_tool_to_openai(t.name, t.description, t.input_schema) for t in state.tools]
 
     def reset(self) -> None:
-        """Clear history and masking map (server switch, /clear)."""
+        """Clear history, summary and masking map (server switch, /clear)."""
         self.history.clear()
+        self._carry_over = None
         self._masker.reset()
 
-    def switch_server(self, server_id: str) -> None:
+    async def switch_server(self, server_id: str) -> SwitchResult:
+        """Make a server active (SPEC §5.2). Raise NoServerError if it is not online.
+
+        With on_server_switch: summary, a summary of the conversation is kept."""
+        previous = self._mcp.active if self._mcp.has_active else None
         state = self._mcp.use(server_id)
-        self.reset()
-        self._audit.write(
-            "server_switch", server_id=state.config.id, server_mode=state.config.mode.value
+        result = SwitchResult()
+        wanted = (
+            self._config.agent.on_server_switch == "summary"
+            and previous is not None
+            and previous.config.id != state.config.id
+            and any(m["role"] == "user" for m in self.history)
         )
+        if wanted:
+            assert previous is not None
+            try:
+                result.summary = await self._summarise(previous)
+            except LLMError as exc:
+                result.error = str(exc)
+                self._audit_event("error", previous, error=str(exc), error_type=type(exc).__name__)
+        self.reset()
+        if result.summary and previous is not None:
+            self._carry_over = (previous.config.label, result.summary)
+        self._audit.write(
+            "server_switch",
+            server_id=state.config.id,
+            server_mode=state.config.mode.value,
+            previous_server_id=previous.config.id if previous else None,
+            summary=result.summary is not None,
+        )
+        return result
+
+    def _conversation_text(self) -> str:
+        """History as plain masked text, for the summary request."""
+        lines: list[str] = []
+        for message in self.history:
+            role = message["role"]
+            content = str(message.get("content") or "")
+            if role == "user":
+                lines.append(f"Operator: {content}")
+            elif role == "assistant":
+                if content:
+                    lines.append(f"Assistant: {content}")
+                for call in message.get("tool_calls") or []:
+                    function = call.get("function", {})
+                    lines.append(
+                        f"Tool call: {function.get('name')} {function.get('arguments', '')}"
+                    )
+            elif role == "tool":
+                if len(content) > SUMMARY_RESULT_CHARS:
+                    content = content[:SUMMARY_RESULT_CHARS] + " [cut]"
+                lines.append(f"Tool result: {content}")
+        return "\n\n".join(lines)
+
+    async def _summarise(self, previous: ServerState) -> str | None:
+        """Ask the LLM for a summary of the conversation. Return it unmasked."""
+        text = self._conversation_text()
+        prompt = load_system_prompt("summary.md").rstrip()
+        # Keep the newest part if the text is larger than the budget (4 chars per token).
+        limit = max(4_000, self.context_budget * 3)
+        if len(text) > limit:
+            text = "[older part cut]\n" + text[-limit:]
+        messages = [
+            {"role": "system", "content": prompt},
+            {
+                "role": "user",
+                "content": f"Conversation on server {previous.config.label}:\n\n{text}",
+            },
+        ]
+        started = time.monotonic()
+        response = await self._llm.complete(messages, [])
+        self.usage.add(response)
+        self._audit_event(
+            "llm_request",
+            previous,
+            purpose="summary",
+            messages=len(messages),
+            tools=0,
+            tool_calls=len(response.tool_calls),
+            duration_ms=_elapsed_ms(started),
+            input_tokens=response.usage.input_tokens,
+            output_tokens=response.usage.output_tokens,
+            cost_usd=response.usage.cost_usd,
+        )
+        summary = (response.text or "").strip()
+        return self._masker.unmask(summary) if summary else None
 
     def _system_message(self, state: ServerState) -> dict[str, Any]:
         cfg = state.config
@@ -145,6 +239,16 @@ class Agent:
             lines.append(f"VTOM version: {state.vtom_version}")
         if state.profile is CODE_MODE:
             lines += ["", load_system_prompt("code_mode.md").rstrip()]
+        if self._carry_over is not None:
+            label, summary = self._carry_over
+            lines += [
+                "",
+                f"Summary of the previous conversation, on server {self._masker.mask(label)}.",
+                "These facts describe objects of that server, not of the active server.",
+                "Check an object on the active server before any action on it.",
+                "",
+                self._masker.mask(summary),
+            ]
         return {"role": "system", "content": "\n".join(lines)}
 
     async def run(self, user_message: str) -> str:
