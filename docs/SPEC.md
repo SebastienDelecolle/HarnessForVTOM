@@ -585,7 +585,7 @@ The harness compares each widget result with the previous one of the same server
 **Analyse** asks the assistant to diagnose one job, with a prepared question (`prompts/diagnose.md`).
 
 - The button shows on the rows of job lists in error, on the rows in error of a detail list, and on an alert about a new job. `hfv diagnose JOB --env ENV --app APP` does the same in the terminal.
-- The question asks the LLM to read the job, its last log and, if needed, the related objects. It must not change anything. It answers in the interface language with four sections: probable cause, evidence, proposed action (with "is a rerun safe now"), confidence.
+- The question asks the LLM to read the job, its last log and, if needed, the related objects. It must not change anything. It answers in the interface language in four one-line sections, 80 words at most: probable cause, evidence, proposed action (with "is a rerun safe now"), confidence.
 - The guards (§6) apply to every tool call, as for any question. A proposed action runs only if the operator asks for it afterwards.
 - The chat shows "Analyse job J of application A in E", not the long question. `POST /api/diagnose {env, app, job}` starts the turn.
 

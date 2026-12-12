@@ -17,6 +17,7 @@ def test_prompt() -> None:
     assert "BACKUP_DB of application NIGHTLY in environment PROD" in text
     assert "Answer in French" in text and "**Cause probable**" in text
     assert "Only read" in text and "{" not in text
+    assert "80 words at most" in text
     assert "Answer in English" in diagnose_prompt("", "", "J", Messages("en"))
     assert diagnose_title("PROD", "", "J", Messages("fr")) == (
         "Analyse du job J de l'application ? en PROD"
