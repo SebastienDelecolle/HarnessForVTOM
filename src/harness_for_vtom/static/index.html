@@ -599,11 +599,16 @@ function add(node) {
   if (atBottom) scroll.scrollTop = scroll.scrollHeight;
 }
 async function api(path, data) {
-  const r = await fetch(path, {
-    method: data === undefined ? "GET" : "POST",
-    headers: {"Content-Type": "application/json", "X-HFV-Token": token},
-    body: data === undefined ? undefined : JSON.stringify(data),
-  });
+  let r;
+  try {
+    r = await fetch(path, {
+      method: data === undefined ? "GET" : "POST",
+      headers: {"Content-Type": "application/json", "X-HFV-Token": token},
+      body: data === undefined ? undefined : JSON.stringify(data),
+    });
+  } catch (e) {  // no answer: harness stopped, connection lost
+    return {ok: false, data: {}, error: `${path}: ${e.message || e}`};
+  }
   let json = {};
   try { json = await r.json(); } catch (e) { /* empty body */ }
   return {ok: r.ok, data: json, error: json.error || (r.ok ? null : r.statusText)};
@@ -1296,16 +1301,20 @@ async function makeHandover() {
   const body = $("sheet-body"), foot = $("sheet-foot"), make = $("handover-make");
   make.disabled = true; foot.textContent = "";
   body.textContent = "";
-  const wait = el("div", "loading");
-  wait.append(el("p", "hint", L.dash_handover_working), el("div", "skeleton"));
+  const wait = el("div", "loading"), note = el("p", "hint", L.dash_handover_working);
+  wait.append(note, el("div", "skeleton"));
   body.appendChild(wait);
+  const started = Date.now();
+  const timer = setInterval(() => {
+    note.textContent = `${L.dash_handover_working} ${Math.round((Date.now() - started) / 1000)} s`;
+  }, 1000);
   const r = await api("/api/handover", {hours});
-  if (run !== handoverRun || $("sheet-handover").hidden) return;
+  clearInterval(timer);
+  if (run !== handoverRun) return;
   make.disabled = false;
   body.textContent = "";
-  if (!r.ok) {
-    const e = el("div", "err-text"); e.style.padding = "18px"; e.textContent = r.data.error || r.error;
-    body.appendChild(e); return;
+  if (!r.ok || typeof r.data.html !== "string") {
+    body.appendChild(errorBox(r.data.error || r.error || "no answer")); return;
   }
   const doc = el("div", "doc");
   doc.innerHTML = r.data.html;  // rendered by the server: raw HTML escaped, unsafe links refused

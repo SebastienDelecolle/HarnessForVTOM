@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import logging
 import os
 import re
 import secrets
@@ -65,6 +66,9 @@ TEMPLATE = HarnessConfig.model_validate(
 """Values of a new configuration in the settings page."""
 MAX_ALERTS = 50
 ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+logger = logging.getLogger(__name__)
 
 
 class SetupRequiredError(HarnessError):
@@ -1026,6 +1030,15 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         if isinstance(found, Response):
             return found
         _, server = found
+        try:
+            return await make_handover(server, hours)
+        except HarnessError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=502)
+        except Exception as exc:  # show the cause in the page, not an endless wait
+            logger.exception("handover failed")
+            return JSONResponse({"error": f"{type(exc).__name__}: {exc}"}, status_code=500)
+
+    async def make_handover(server: MCPServerConfig, hours: int) -> Response:
         session = state.live
         facts = handover.collect(
             server_id=server.id,
@@ -1037,10 +1050,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             hours=hours,
         )
         masker = Masker.from_config(session.config.masking)
-        try:
-            markdown, response = await handover.write(session.llm, facts, state.messages, masker)
-        except HarnessError as exc:
-            return JSONResponse({"error": str(exc)}, status_code=502)
+        markdown, response = await handover.write(session.llm, facts, state.messages, masker)
         session.agent.usage.add(response)
         state.publish(state.snapshot(), keep=False)
         session.audit.write(

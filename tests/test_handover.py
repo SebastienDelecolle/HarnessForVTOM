@@ -174,3 +174,21 @@ def test_handover_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> No
     assert out.read_text(encoding="utf-8").startswith("# ")
     assert "(12 h)" in out.read_text(encoding="utf-8")
     assert "Facts:" in script.requests[0][0]["content"]
+
+
+async def test_handover_endpoint_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from harness_for_vtom.errors import LLMTimeoutError
+
+    state = _state(tmp_path)
+    assert state.session is not None
+    state.session.llm = ScriptedLLM(LLMTimeoutError("LLM request timed out"))  # type: ignore[misc]
+    async with _client(state) as client:
+        r = await client.post("/api/handover", json={"hours": 8})
+        assert r.status_code == 502 and "timed out" in r.json()["error"]
+
+        def broken(**_: Any) -> None:
+            raise KeyError("data")
+
+        monkeypatch.setattr(handover, "collect", broken)
+        r = await client.post("/api/handover", json={"hours": 8})
+        assert r.status_code == 500 and r.json()["error"] == "KeyError: 'data'"
