@@ -60,9 +60,9 @@ Each widget shows a curve of the last 24 hours.
 
 ## Job search
 
-Type a part of a job name in **Search a job** and press **Enter**. The results open in a list. **Log** shows the log of the last run of a job. The error lines are in red.
+Type a part of a job name in **Search a job** and press **Enter**. The results open in a list. **Log** shows the last runs of a job (duration and result of each run) and the log of the last run. The error lines are in red.
 
-Write the two queries in **Settings > Dashboard > Job search**, or click **Write with the assistant**. In the code, write `$QUERY`, `$ENV`, `$APP` and `$JOB` where a value goes:
+Write the three queries in **Settings > Dashboard > Job search**, or click **Write with the assistant**. In the code, write `$QUERY`, `$ENV`, `$APP` and `$JOB` where a value goes:
 
 ```yaml
 job_search:
@@ -76,6 +76,11 @@ job_log:
   arguments:
     code: |
       return await vtom.getJobLog($ENV, $APP, $JOB);  // use the names of your API
+job_history:
+  arguments:
+    code: |
+      const runs = await vtom.getJobRuns($ENV, $APP, $JOB);  // use the names of your API
+      return runs.slice(0, 20).map(r => ({start: r.start, end: r.end, status: r.status, exit: r.returnCode}));
 ```
 
 The harness puts each value in the code as a JavaScript string. The search field shows only when `job_search` is set.

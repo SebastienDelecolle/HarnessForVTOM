@@ -21,6 +21,8 @@ MAX_LOG_CHARS = 20000
 """The end of a long log is kept: the error is usually there."""
 SEARCH_COLUMNS = ["env", "app", "job", "status", "last"]
 SEARCH_ROWS = 200
+HISTORY_COLUMNS = ["start", "end", "duration", "status", "exit"]
+HISTORY_ROWS = 50
 
 
 def fill(arguments: dict[str, Any], values: dict[str, str]) -> dict[str, Any]:
@@ -54,6 +56,20 @@ def search_widget(query: JobQuery, title: str = "Jobs") -> WidgetConfig:
         path=query.path,
         columns=SEARCH_COLUMNS,
         max_rows=SEARCH_ROWS,
+    )
+
+
+def history_widget(query: JobQuery, title: str = "Runs") -> WidgetConfig:
+    """The history query as a table widget."""
+    return WidgetConfig(
+        id="job_history",
+        title=title,
+        kind="table",
+        tool=query.tool,
+        arguments=query.arguments,
+        path=query.path,
+        columns=HISTORY_COLUMNS,
+        max_rows=HISTORY_ROWS,
     )
 
 
@@ -97,6 +113,33 @@ async def _call(
     return is_error, text, int((time.monotonic() - started) * 1000)
 
 
+async def _run_table(
+    mcp: MCPManager,
+    server_id: str,
+    query: JobQuery | None,
+    widget: WidgetConfig | None,
+    values: dict[str, str],
+    empty_error: str,
+    timeout_s: float,
+) -> WidgetResult:
+    result = WidgetResult(widget.id if widget else "job", "Jobs", "table", ok=False)
+    if query is None or widget is None or empty(query):
+        result.error = empty_error
+        return result
+    is_error, raw, result.duration_ms = await _call(mcp, server_id, query, values, timeout_s)
+    if is_error:
+        result.error = raw[:300] or "tool error"
+        return result
+    try:
+        result.data = shape(widget, extract(json.loads(raw), widget.path))
+        result.ok = True
+    except json.JSONDecodeError:
+        result.error = f"the result is not JSON: {raw[:120]}"
+    except WidgetError as exc:
+        result.error = str(exc)
+    return result
+
+
 async def run_search(
     mcp: MCPManager,
     server_id: str,
@@ -106,25 +149,27 @@ async def run_search(
     timeout_s: float = WIDGET_TIMEOUT_S,
 ) -> WidgetResult:
     """Jobs whose name contains the text."""
-    result = WidgetResult("job_search", "Jobs", "table", ok=False)
-    if query is None or empty(query):
-        result.error = "the search code is empty"
-        return result
-    is_error, raw, result.duration_ms = await _call(
-        mcp, server_id, query, {"query": text[:MAX_QUERY_CHARS]}, timeout_s
+    widget = search_widget(query) if query else None
+    values = {"query": text[:MAX_QUERY_CHARS]}
+    return await _run_table(
+        mcp, server_id, query, widget, values, "the search code is empty", timeout_s
     )
-    if is_error:
-        result.error = raw[:300] or "tool error"
-        return result
-    widget = search_widget(query)
-    try:
-        result.data = shape(widget, extract(json.loads(raw), widget.path))
-        result.ok = True
-    except json.JSONDecodeError:
-        result.error = f"the result is not JSON: {raw[:120]}"
-    except WidgetError as exc:
-        result.error = str(exc)
-    return result
+
+
+async def run_history(
+    mcp: MCPManager,
+    server_id: str,
+    query: JobQuery | None,
+    job: dict[str, str],
+    *,
+    timeout_s: float = WIDGET_TIMEOUT_S,
+) -> WidgetResult:
+    """The last runs of a job (env, app, job)."""
+    widget = history_widget(query) if query else None
+    values = {k: job.get(k, "") for k in ("env", "app", "job")}
+    return await _run_table(
+        mcp, server_id, query, widget, values, "the history code is empty", timeout_s
+    )
 
 
 async def run_log(

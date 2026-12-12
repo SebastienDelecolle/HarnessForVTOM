@@ -325,6 +325,13 @@
   .doc .intro { color: var(--muted); }
   a.btn { text-decoration: none; display: inline-flex; align-items: center; }
   pre.log { margin: 0; padding: 14px 18px; font: 12px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); }
+  pre.log.scroll { max-height: 44vh; overflow: auto; }
+  .hist { padding: 14px 18px 0; border-bottom: 1px solid var(--line); }
+  .hist-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 13px; margin-bottom: 10px; }
+  .hist-head span { color: var(--muted); font-size: 12.5px; }
+  .hist svg { width: 100%; height: 56px; display: block; }
+  .sheet .body .hist .tbl { margin: 12px -18px 0; max-height: 190px; overflow: auto; border-top: 1px solid var(--line); }
+  .hist rect.lvl-none { color: var(--faint); }
   pre.log .bad { color: var(--bad); font-weight: 600; }
   .acts { display: flex; gap: 6px; justify-content: flex-end; }
   .acts .analyse { margin: 0; }
@@ -1088,7 +1095,9 @@ function closeSheet() {
   sheetBack = null; $("sheet-handover").hidden = true;
   if (sheetOpener) { sheetOpener.focus?.(); sheetOpener = null; }
 }
-function hasLog() { return !!(dash && dash.job_search && dash.job_search.log); }
+function jobQueries() { return (dash && dash.job_search) || {}; }
+// The Log button opens the log and the last runs: it shows when one of them is set.
+function hasLog() { return !!(jobQueries().log || jobQueries().history); }
 function drawSheet() {
   const body = $("sheet-body");
   body.textContent = "";
@@ -1170,22 +1179,86 @@ async function showLog(row) {
   actions.append(el("span", "spacer"), analyseButton(row));
   foot.appendChild(actions);
   sheetBack = back;
-  const r = await api("/api/jobs/log", {env: row.env || "", app: row.app || "", job: row.job});
+  const job = {env: row.env || "", app: row.app || "", job: row.job};
+  const [h, r] = await Promise.all([
+    jobQueries().history ? api("/api/jobs/history", job) : null,
+    jobQueries().log ? api("/api/jobs/log", job) : null,
+  ]);
   if (!$("sheet-back").classList.contains("open") || sheetBack !== back) return;
   body.textContent = "";
-  if (!r.ok || !r.data.ok) {
-    const e = el("div", "err-text"); e.style.padding = "18px"; e.textContent = r.data.error || r.error;
-    body.appendChild(e); return;
-  }
+  if (h) body.appendChild(h.ok && h.data.ok ? historyView(h.data.data) : errorBox(h.data.error || h.error));
+  if (!r) return;
+  if (!r.ok || !r.data.ok) { body.appendChild(errorBox(r.data.error || r.error)); return; }
   const lines = r.data.text.split("\n");
   $("sheet-count").textContent = num(lines.length);
-  const pre = el("pre", "log");
+  const pre = el("pre", "log" + (h ? " scroll" : ""));
   for (const line of lines) {
     pre.appendChild(ERROR_LINE.test(line) ? el("span", "bad", line) : document.createTextNode(line));
     pre.appendChild(document.createTextNode("\n"));
   }
   body.appendChild(pre);
-  body.scrollTop = body.scrollHeight;  // the end of the log first
+  // The end of the log first: the error is usually there.
+  if (h) pre.scrollTop = pre.scrollHeight; else body.scrollTop = body.scrollHeight;
+}
+function errorBox(text) {
+  const e = el("div", "err-text"); e.style.padding = "14px 18px"; e.textContent = text;
+  return e;
+}
+// Duration of a run in seconds: the duration field (seconds or [H:]MM:SS), else end - start.
+function runSeconds(row) {
+  const d = String(row.duration ?? "").trim();
+  if (/^\d+(\.\d+)?$/.test(d)) return Number(d);
+  const m = d.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})$/);
+  if (m) return Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+  const a = Date.parse(row.start), b = Date.parse(row.end);
+  return Number.isFinite(a) && Number.isFinite(b) && b >= a ? (b - a) / 1000 : null;
+}
+function duration(sec) {
+  if (sec == null) return "";
+  sec = Math.round(sec);
+  const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+  if (h) return `${h} h ${String(m).padStart(2, "0")} min`;
+  if (m) return `${m} min ${String(s).padStart(2, "0")} s`;
+  return `${s} s`;
+}
+// An ISO date shown as "12/12 02:00" in the page language; other values as they are.
+function when(value) {
+  const v = String(value ?? "");
+  const t = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(v) ? Date.parse(v) : NaN;
+  return Number.isFinite(t) ? new Date(t).toLocaleString(document.documentElement.lang,
+    {day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}) : v;
+}
+function historyView(data) {
+  const rows = data.rows;  // newest first
+  const box = el("div", "hist");
+  const secs = rows.map(runSeconds);
+  const known = secs.filter((x) => x != null);
+  const head = el("div", "hist-head");
+  head.appendChild(el("b", "", fmt(L.dash_history, {count: data.total})));
+  if (known.length) head.appendChild(el("span", "", fmt(L.dash_history_avg, {duration: duration(known.reduce((a, b) => a + b, 0) / known.length)})));
+  box.appendChild(head);
+  if (!rows.length) { box.appendChild(el("p", "hint", L.dash_no_rows)); return box; }
+  if (known.length) {
+    // Oldest on the left. Bar height: duration; colour: result.
+    const runs = rows.slice(0, 30).map((row, i) => [row, secs[i]]).reverse();
+    const max = Math.max(...known) || 1, W = 12;
+    const chart = svg("svg", {viewBox: `0 0 ${runs.length * W} 56`, preserveAspectRatio: "none", role: "img", "aria-label": L.dash_history});
+    runs.forEach(([row, sec], i) => {
+      const height = sec == null ? 2 : Math.max(2, sec / max * 52);
+      const bar = svg("rect", {x: i * W + 2, y: 56 - height, width: W - 4, height, rx: 1.5,
+        fill: "currentColor", class: sec == null ? "lvl-none" : level(row.status || "")});
+      const tip = svg("title", {});
+      tip.textContent = [when(row.start), duration(sec), row.status].filter(Boolean).join(" — ");
+      bar.appendChild(tip);
+      chart.appendChild(bar);
+    });
+    box.appendChild(chart);
+  }
+  const cols = data.columns.filter((c) => rows.some((r) => r[c]));
+  const shown = rows.map((row, i) => ({...row, start: when(row.start), end: when(row.end),
+    duration: duration(secs[i]) || row.duration || ""}));
+  box.appendChild(table(cols, shown, null));
+  return box;
 }
 const DOC = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 1.5h5.5L12.5 4.5V14.5H4z"/><path d="M6 7.5h4.5M6 10h4.5"/></svg>';
 function logButton(row) {
@@ -1719,7 +1792,7 @@ async function addPresets(srv, button) {
   button.disabled = true;
   let ok = 0;
   for (const [i, w] of added.entries()) {
-    status(fmt(L.set_presets_running, {index: i + 1, total: added.length + ["search", "log"].filter((p) => !jobCode(srv, p).trim()).length, title: w.title}));
+    status(fmt(L.set_presets_running, {index: i + 1, total: added.length + JOB_PARTS.filter((p) => !jobCode(srv, p).trim()).length, title: w.title}));
     const d = await buildWidget(srv, w);
     if (d.ok) ok++;
     else if (!d.attempts) {  // server, secret or LLM problem: the next widgets would fail too
@@ -1727,11 +1800,11 @@ async function addPresets(srv, button) {
     }
   }
   // Then the job search and the job log queries, if they are empty.
-  const parts = ["search", "log"].filter((part) => !jobCode(srv, part).trim());
+  const parts = JOB_PARTS.filter((part) => !jobCode(srv, part).trim());
   const total = added.length + parts.length;
   for (const [i, part] of parts.entries()) {
-    if (part === "log" && !jobCode(srv, "search").trim()) break;  // the log test needs a job
-    status(fmt(L.set_presets_running, {index: added.length + i + 1, total, title: part === "search" ? L.set_js_search : L.set_js_log}));
+    if (part !== "search" && !jobCode(srv, "search").trim()) break;  // the test needs a job
+    status(fmt(L.set_presets_running, {index: added.length + i + 1, total, title: JOB_LABEL()[part]}));
     const d = await buildJobQuery(srv, part);
     if (d.ok) ok++;
   }
@@ -1845,7 +1918,9 @@ function tabDashboard(c) {
 
 // -- job search and job log queries (one block per server) -------------------------------
 const jobUI = new Map();  // server id -> {search: {ta, res, buttons}, log: {...}, sample}
-const JOB_KEY = {search: "job_search", log: "job_log"};
+const JOB_PARTS = ["search", "log", "history"];
+const JOB_KEY = {search: "job_search", log: "job_log", history: "job_history"};
+const JOB_LABEL = () => ({search: L.set_js_search, log: L.set_js_log, history: L.set_js_history});
 function jobQuery(srv, part) {
   const key = JOB_KEY[part];
   if (!srv[key]) srv[key] = {tool: "vtom_execute", arguments: {code: ""}, path: null};
@@ -1860,7 +1935,7 @@ function jobResult(srv, part, ok, message) {
 }
 function jobLock(srv, locked) {
   const ui = jobUI.get(srv.id) || {};
-  for (const part of ["search", "log"]) for (const b of (ui[part] || {}).buttons || []) b.disabled = locked;
+  for (const part of JOB_PARTS) for (const b of (ui[part] || {}).buttons || []) b.disabled = locked;
 }
 function jobSummary(part, d) {
   if (part === "log") return fmt(L.set_js_log_ok, {job: (d.job || {}).job || "?", lines: String(d.text || d.data || "").split("\n").length});
@@ -1907,11 +1982,11 @@ function jobSearchBlock(box, srv) {
   const sample = el("input"); sample.type = "text"; sample.value = ui.sample; sample.maxLength = 100;
   sample.oninput = () => { ui.sample = sample.value; };
   field(g, L.set_js_sample, sample);
-  for (const part of ["search", "log"]) {
+  for (const part of JOB_PARTS) {
     const ta = el("textarea"); ta.spellcheck = false; ta.rows = 5;
     ta.value = jobCode(srv, part);
     ta.oninput = () => { jobQuery(srv, part).arguments = {code: ta.value}; touch(); };
-    field(g, part === "search" ? L.set_js_search : L.set_js_log, ta, null, true);
+    field(g, JOB_LABEL()[part], ta, null, true);
     const row = el("div", "field full");
     const line = el("div", "row"); line.style.alignItems = "center";
     const build = btn(L.set_w_build, () => buildJobQuery(srv, part));

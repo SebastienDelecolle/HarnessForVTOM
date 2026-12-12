@@ -28,6 +28,11 @@ def vtom_execute(code: str) -> str:
     if "searchJobs" in code:  # job search (SPEC §10.11)
         rows = [{"env": "PROD", "app": "NIGHTLY", "job": j, "status": s} for j, s in _jobs.items()]
         return json.dumps(rows)
+    if "jobHistory" in code:
+        runs = [
+            {"start": f"2026-12-1{d}T02:00:00", "duration": 60 * d, "status": "OK"} for d in (2, 1)
+        ]
+        return json.dumps(runs)
     if "jobLog" in code:
         return json.dumps({"log": "start\nERROR: disk full\n" + code})
     if "updateJob" in code:

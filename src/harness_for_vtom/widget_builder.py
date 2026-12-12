@@ -15,7 +15,7 @@ from .agent import load_system_prompt
 from .config import JobQuery, WidgetConfig, WidgetDetail
 from .dashboard import WidgetError, WidgetResult, detail_widget, parse
 from .errors import HarnessError
-from .job_search import fill, search_widget, shape_log
+from .job_search import fill, history_widget, search_widget, shape_log
 from .llm import LLMClient, LLMResponse, mcp_tool_to_openai
 from .masking import Masker
 from .mcp_manager import MCPManager
@@ -44,6 +44,12 @@ SEARCH_GOAL = (
     "and applications. An empty text gives all jobs. One row per job with the keys env "
     "(environment), app (application), job (job name), status, last (date or time of the "
     "last run, if the API gives it). At most 200 rows."
+)
+HISTORY_GOAL = (
+    "The last runs of the job $JOB of application $APP in environment $ENV, newest first, "
+    "at most 20. One row per run with the keys start (start date and time), end (end date "
+    "and time), duration (in seconds, a number, if the API gives it), status (result of "
+    "the run), exit (return code, if the API gives it)."
 )
 LOG_GOAL = (
     "The log (output and errors) of the last run of the job $JOB of application $APP in "
@@ -382,6 +388,12 @@ async def build_log(builder: WidgetBuilder, job: dict[str, str]) -> BuildResult:
     widget = WidgetConfig(id="job_log", title="Job log", kind="table", tool=EXECUTE_TOOL)
     values = {k: job.get(k, "") for k in ("env", "app", "job")}
     return await builder.build(widget, LOG_GOAL, values=values, text_result=True)
+
+
+async def build_history(builder: WidgetBuilder, job: dict[str, str]) -> BuildResult:
+    """Write the job history query. job: env, app and job of a real job, for the test runs."""
+    values = {k: job.get(k, "") for k in ("env", "app", "job")}
+    return await builder.build(history_widget(JobQuery()), HISTORY_GOAL, values=values)
 
 
 def describe(result: BuildResult) -> str:

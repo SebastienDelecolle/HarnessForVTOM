@@ -193,11 +193,12 @@ class WebState:
     def _job_queries(self) -> dict[str, bool]:
         """Which job queries the dashboard server has (SPEC §10.11)."""
         if self.session is None or self.dashboard_server not in self.session.mcp.servers:
-            return {"search": False, "log": False}
+            return {"search": False, "log": False, "history": False}
         cfg = self.session.mcp.servers[self.dashboard_server].config
         return {
             "search": not job_search.empty(cfg.job_search),
             "log": not job_search.empty(cfg.job_log),
+            "history": not job_search.empty(cfg.job_history),
         }
 
     def start_dashboard(self) -> None:
@@ -910,6 +911,23 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             return JSONResponse({"error": "job is required"}, status_code=400)
         return JSONResponse(await job_search.run_log(mcp, server.id, server.job_log, job))
 
+    async def jobs_history(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        found = active_server()
+        if isinstance(found, Response):
+            return found
+        mcp, server = found
+        if job_search.empty(server.job_history):
+            return JSONResponse({"error": "no job history query"}, status_code=404)
+        job = job_of(data)
+        if not job["job"]:
+            return JSONResponse({"error": "job is required"}, status_code=400)
+        result = await job_search.run_history(mcp, server.id, server.job_history, job)
+        return JSONResponse(result.to_dict())
+
     def server_of(config: HarnessConfig) -> MCPServerConfig:
         return config.mcp_servers[0]  # probe() keeps only the tested server
 
@@ -941,6 +959,10 @@ def create_app(state: WebState, *, port: int) -> Starlette:
                     job = await sample_job(mcp, server, data)
                     log = await job_search.run_log(mcp, server_id, server.job_log, job)
                     return JSONResponse({**log, "job": job})
+                if data.get("part") == "history":
+                    job = await sample_job(mcp, server, data)
+                    runs = await job_search.run_history(mcp, server_id, server.job_history, job)
+                    return JSONResponse({**runs.to_dict(), "job": job})
                 result = await job_search.run_search(
                     mcp, server_id, server.job_search, str(data.get("query", ""))
                 )
@@ -954,7 +976,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
         if refused is not None:
             return refused
         data = await body(request)
-        part = "log" if data.get("part") == "log" else "search"
+        part = data.get("part") if data.get("part") in ("log", "history") else "search"
         sample = str(data.get("query", ""))
         try:
             async with probe(data) as (config, mcp, server_id):
@@ -966,9 +988,12 @@ def create_app(state: WebState, *, port: int) -> Starlette:
                     result = await widget_builder.build_search(
                         builder, server.job_search or JobQuery(), sample
                     )
-                else:
-                    # A real job for the test runs.
+                elif part == "log":  # a real job for the test runs
                     result = await widget_builder.build_log(
+                        builder, await sample_job(mcp, server, data)
+                    )
+                else:
+                    result = await widget_builder.build_history(
                         builder, await sample_job(mcp, server, data)
                     )
         except HarnessError as exc:
@@ -977,7 +1002,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             "widget_build",
             server_id=server.id,
             server_mode=server.mode.value,
-            widget="job_" + part,
+            widget=f"job_{part}",
             part="main",
             ok=result.ok,
             attempts=result.attempts,
@@ -1146,6 +1171,7 @@ def create_app(state: WebState, *, port: int) -> Starlette:
             Route("/api/handover", handover_post, methods=["POST"]),
             Route("/api/jobs/search", jobs_search, methods=["POST"]),
             Route("/api/jobs/log", jobs_log, methods=["POST"]),
+            Route("/api/jobs/history", jobs_history, methods=["POST"]),
             Route("/api/jobs/test", jobs_test, methods=["POST"]),
             Route("/api/jobs/build", jobs_build, methods=["POST"]),
         ]

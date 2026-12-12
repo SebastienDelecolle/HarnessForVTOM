@@ -606,13 +606,14 @@ Each widget shows a curve of its numbers over the last 24 hours, under the gauge
 
 ### 10.11 Job search and job log
 
-Two read queries of a server, in the configuration: `job_search` and `job_log` (`tool`, `arguments`, `path`). No LLM call when they run.
+Three read queries of a server, in the configuration: `job_search`, `job_log` and `job_history` (`tool`, `arguments`, `path`). No LLM call when they run.
 
 - `job_search` returns the jobs whose name contains `$QUERY`: rows with `env`, `app`, `job`, `status` and `last`, at most 200. `job_log` returns the log of the last run of `$JOB` of `$APP` in `$ENV`: a string, a list of lines, or an object with a `log`, `text`, `content`, `output`, `lines` or `stdout` field. The page receives the last 20 000 characters.
+- `job_history` returns the last runs of `$JOB` of `$APP` in `$ENV`: rows with `start`, `end`, `duration`, `status` and `exit`, at most 50. The page takes the duration in seconds or as `[H:]MM:SS`, else computes it from `start` and `end`. Above the log, it shows a bar per run (height: duration, colour: result, oldest on the left), the average duration and the table of the runs.
 - In the string arguments, the harness replaces the tokens with the values. In the `code` argument, each value becomes a JavaScript string literal (JSON encoding), so a value cannot change the code.
-- The dashboard shows a search field when `job_search` is set. The results open in the detail sheet. A **Log** button shows on each job row (search results, job lists, detail lists) when `job_log` is set. The log view shows the error lines in red and starts at the end. **Analyse** (§10.9) is in its footer.
-- **Settings > Dashboard > Job search**: **Write with the assistant** and **Test** for each query, with a test text. The log test uses the first job found with the test text. **Add the recommended widgets** also writes the two queries when they are empty. The harness refuses generated code that calls write operations, as for widgets (§10.7).
-- Endpoints: `POST /api/jobs/search {query}`, `POST /api/jobs/log {env, app, job}` on the active server; `POST /api/jobs/test` and `POST /api/jobs/build {config, server_id, part: search|log, query}` on the configuration of the page. A build writes a `widget_build` audit record with `widget` = `job_search` or `job_log`.
+- The dashboard shows a search field when `job_search` is set. The results open in the detail sheet. A **Log** button shows on each job row (search results, job lists, detail lists) when `job_log` or `job_history` is set. The log view shows the error lines in red and starts at the end. **Analyse** (§10.9) is in its footer.
+- **Settings > Dashboard > Job search**: **Write with the assistant** and **Test** for each query, with a test text. The log and history tests use the first job found with the test text. **Add the recommended widgets** also writes the three queries when they are empty. The harness refuses generated code that calls write operations, as for widgets (§10.7).
+- Endpoints: `POST /api/jobs/search {query}`, `POST /api/jobs/log {env, app, job}`, `POST /api/jobs/history {env, app, job}` on the active server; `POST /api/jobs/test` and `POST /api/jobs/build {config, server_id, part: search|log|history, query}` on the configuration of the page. A build writes a `widget_build` audit record with `widget` = `job_search`, `job_log` or `job_history`.
 
 
 ### 10.12 Shift handover

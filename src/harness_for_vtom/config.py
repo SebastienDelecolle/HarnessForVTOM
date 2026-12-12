@@ -110,6 +110,8 @@ class MCPServerConfig(_Strict):
     """Jobs whose name contains $QUERY: rows with env, app, job, status."""
     job_log: JobQuery | None = None
     """Log of the last run of the job $JOB of application $APP in environment $ENV."""
+    job_history: JobQuery | None = None
+    """Last runs of the job $JOB of $APP in $ENV: rows with start, end, duration, status."""
 
     @field_validator("id")
     @classmethod
