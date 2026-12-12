@@ -49,6 +49,9 @@ class ServerState:
     contract_version: str | None = None
     vtom_version: str | None = None
     tools: list[ToolInfo] = field(default_factory=list)
+    """Tools exposed to the LLM. Empty unless the server is online."""
+    discovered_tools: list[ToolInfo] = field(default_factory=list)
+    """All tools listed by the server, even if it is rejected. For diagnostics only."""
 
     def tool(self, name: str) -> ToolInfo | None:
         for t in self.tools:
@@ -244,6 +247,7 @@ class MCPManager:
             cursor = page.nextCursor
             if not cursor:
                 break
+        state.discovered_tools = tools
         contract.check_tool_names(t.name for t in tools)
 
         result = await session.call_tool("get_server_info", {})

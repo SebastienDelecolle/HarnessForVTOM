@@ -20,6 +20,7 @@ from rich.table import Table
 from . import __version__
 from .agent import Agent, Session
 from .config import HarnessConfig, check_env_vars, load_config
+from .contract import OPTIONAL_TOOLS, REQUIRED_TOOLS, tool_tier
 from .errors import ExitCode, HarnessError, NoServerError
 from .guards import is_production
 from .llm import LLMClient
@@ -291,6 +292,52 @@ def servers(config: ConfigOpt = None, no_color: NoColorOpt = False) -> None:
         finally:
             await mcp.close()
         return int(ExitCode.OK)
+
+    _run(show())
+
+
+@app.command()
+def tools(
+    server_id: Annotated[str, typer.Argument(help="Server id.")],
+    config: ConfigOpt = None,
+    no_color: NoColorOpt = False,
+) -> None:
+    """Connect to one server and list all its tools, even if the server is rejected."""
+    cfg = _setup(config, no_color=no_color)
+    try:
+        check_env_vars(cfg)
+    except HarnessError as exc:
+        _fail(exc)
+
+    async def show() -> int:
+        mcp = MCPManager(cfg, retry_interval_s=None)
+        if server_id not in mcp.servers:
+            _fail(NoServerError(f"unknown or disabled server: {server_id}"))
+        try:
+            state = await mcp.connect(server_id)
+            label = escape(state.config.label)
+            console.print(f"Server {label}: {state.status.value} {escape(state.reason or '')}")
+            if not state.discovered_tools:
+                return int(ExitCode.NO_SERVER)
+            table = Table(title=f"Tools of {label}")
+            for col in ("name", "harness tier", "contract", "description"):
+                table.add_column(col)
+            for t in sorted(state.discovered_tools, key=lambda t: t.name):
+                in_contract = t.name in REQUIRED_TOOLS or t.name in OPTIONAL_TOOLS
+                table.add_row(
+                    escape(t.name),
+                    tool_tier(t.name).value,
+                    "yes" if in_contract else "no",
+                    escape(t.description.strip().splitlines()[0] if t.description else ""),
+                )
+            console.print(table)
+            names = {t.name for t in state.discovered_tools}
+            missing = sorted(set(REQUIRED_TOOLS) - names)
+            if missing:
+                console.print(f"[yellow]Missing required tools:[/] {', '.join(missing)}")
+            return int(ExitCode.OK)
+        finally:
+            await mcp.close()
 
     _run(show())
 

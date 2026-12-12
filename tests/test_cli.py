@@ -169,3 +169,17 @@ def test_servers_and_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert "offline" in result.output
     result = runner.invoke(cli.app, ["check", "-c", str(cfg), "--no-color"])
     assert result.exit_code == 0, result.output
+
+
+def test_tools_lists_rejected_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Script(monkeypatch)
+    monkeypatch.setenv("FAKE_VTOM_DROP", "get_job_log")
+    cfg = _write_config(tmp_path)
+    data = yaml.safe_load(cfg.read_text(encoding="utf-8"))
+    data["mcp_servers"][0]["env_passthrough"] = ["FAKE_VTOM_DROP"]
+    cfg.write_text(yaml.safe_dump(data), encoding="utf-8")
+    result = runner.invoke(cli.app, ["tools", "vtom_test", "-c", str(cfg), "--no-color"])
+    assert result.exit_code == 0, result.output
+    assert "rejected" in result.output
+    assert "hold_job" in result.output
+    assert "Missing required tools: get_job_log" in result.output
