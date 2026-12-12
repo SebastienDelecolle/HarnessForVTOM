@@ -57,11 +57,15 @@ LOG_GOAL = (
 )
 
 # Code that calls an operation whose name starts with one of these verbs changes VTOM.
-# Widget code runs without approval, so the harness refuses it before it runs.
+# The verb may follow a group prefix (vtom.domain_createApplication) and the call may use
+# brackets (vtom["domain_createApplication"]). Widget code runs without approval, so the
+# harness refuses it before it runs. The handover also uses it to tell changes from reads.
 WRITE_CALL = re.compile(
-    r"\bvtom\s*\.\s*(?:create|update|delete|remove|set|put|post|patch|run|rerun|restart|"
+    r"\bvtom\s*(?:\.\s*|\[\s*['\"`])(?:[a-z0-9]+_)*"
+    r"(?:create|update|delete|remove|set|put|post|patch|run|rerun|restart|"
     r"start|stop|kill|hold|release|pause|resume|submit|launch|execute|trigger|reset|"
-    r"acknowledge|ack|enable|disable|add|insert|modify|change|cancel)\w*\s*\(",
+    r"acknowledge|ack|enable|disable|add|insert|modify|change|cancel|import|copy|move|"
+    r"rename|force|skip|unlock|lock)\w*\s*(?:['\"`]\s*\])?\s*\(",
     re.IGNORECASE,
 )
 CODE_BLOCK = re.compile(r"```(?:javascript|js|typescript|ts)?[ \t]*\n(.*?)```", re.DOTALL)
@@ -228,7 +232,8 @@ def check_code(code: str) -> str | None:
     """Return why the harness refuses to run the code, or None."""
     match = WRITE_CALL.search(code)
     if match:
-        return f"the code calls {match.group(0).rstrip('(').strip()}, which may change VTOM"
+        call = re.sub(r"[\s\[\]'\"`(]", "", match.group(0))
+        return f"the code calls {call}, which may change VTOM"
     return None
 
 

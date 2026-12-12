@@ -7,6 +7,7 @@ writes the note from these facts, masked. It has no tool."""
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,6 +20,7 @@ from .i18n import Messages
 from .llm import LLMClient, LLMResponse
 from .masking import Masker
 from .trends import TrendStore
+from .widget_builder import WRITE_CALL
 
 MAX_ITEMS = 40
 """Alerts, errors and actions given to the LLM: the most recent ones."""
@@ -41,6 +43,11 @@ class Facts:
     alerts: list[dict[str, Any]] = field(default_factory=list)
     errors: list[dict[str, Any]] = field(default_factory=list)
     actions: list[dict[str, Any]] = field(default_factory=list)
+    """Calls that change VTOM, whatever their result."""
+    failed: list[dict[str, Any]] = field(default_factory=list)
+    """Other action-tier calls that were rejected, denied or failed."""
+    reads: int = 0
+    """Other action-tier calls that only read and succeeded (Code Mode)."""
 
     @property
     def hours(self) -> int:
@@ -70,9 +77,21 @@ def read_audit(path: Path, start: datetime, server_id: str) -> list[dict[str, An
     return records
 
 
-def _excerpt(arguments: Any) -> str:
+def write_calls(tool: str, arguments: Any) -> list[str] | None:
+    """The operations of a call that change VTOM, or None if the call only reads.
+
+    A classic action tool always changes VTOM. For vtom_execute, the harness looks for
+    write operations in the code."""
+    if tool != "vtom_execute":
+        return [tool]
+    code = arguments.get("code") if isinstance(arguments, dict) else arguments
+    found = [re.sub(r"[\s\[\]'\"`(]", "", m.group(0)) for m in WRITE_CALL.finditer(str(code))]
+    return list(dict.fromkeys(found)) or None
+
+
+def _excerpt(arguments: Any, start: int = 0) -> str:
     text = arguments if isinstance(arguments, str) else json.dumps(arguments, ensure_ascii=False)
-    text = " ".join(text.split())
+    text = " ".join(text.split())[start:]
     return text if len(text) <= ARGUMENT_CHARS else text[: ARGUMENT_CHARS - 1] + "…"
 
 
@@ -106,15 +125,23 @@ def collect(
             if event == "approval" and record.get("decision") == "approved":
                 continue  # the tool_call record that follows tells the result
             status = record.get("result_status") or record.get("decision") or ""
-            facts.actions.append(
-                {
-                    "ts": record["_ts"],
-                    "tool": record.get("tool"),
-                    "status": "denied" if event == "tool_denied" else status,
-                    "arguments": _excerpt(record.get("arguments")),
-                }
-            )
-    for key in ("alerts", "errors", "actions"):
+            if event == "tool_denied":
+                status = "denied"
+            tool = str(record.get("tool"))
+            arguments = record.get("arguments")
+            calls = write_calls(tool, arguments)
+            item = {"ts": record["_ts"], "tool": tool, "status": status, "calls": calls or []}
+            if calls is not None:
+                code = arguments.get("code") if isinstance(arguments, dict) else None
+                match = WRITE_CALL.search(" ".join(str(code).split())) if code else None
+                item["arguments"] = _excerpt(code or arguments, match.start() if match else 0)
+                facts.actions.append(item)
+            elif status == "ok":
+                facts.reads += 1
+            else:
+                item["arguments"] = _excerpt(arguments)
+                facts.failed.append(item)
+    for key in ("alerts", "errors", "actions", "failed"):
         setattr(facts, key, getattr(facts, key)[-MAX_ITEMS:])
     since = start.timestamp()
     for widget in widgets:
@@ -168,11 +195,16 @@ def facts_text(facts: Facts) -> str:
     parts += [f"- {_clock(e['ts'], end)} {e['widget']}: {e['text']}" for e in facts.errors] or [
         "- none"
     ]
-    parts.append("Actions on VTOM in the period (tool, result, arguments):")
+    parts.append("Changes on VTOM in the period (time, result, write operations, code):")
     parts += [
-        f"- {_clock(a['ts'], end)} {a['tool']} [{a['status']}] {a['arguments']}"
+        f"- {_clock(a['ts'], end)} [{a['status']}] {', '.join(a['calls'])}: {a['arguments']}"
         for a in facts.actions
     ] or ["- none"]
+    parts.append("Rejected, denied or failed calls that only read (time, result, code):")
+    parts += [
+        f"- {_clock(a['ts'], end)} [{a['status']}] {a['arguments']}" for a in facts.failed
+    ] or ["- none"]
+    parts.append(f"Successful read calls: {facts.reads} (do not list them).")
     return "\n".join(parts)
 
 
@@ -226,9 +258,16 @@ def document(facts: Facts, body: str, messages: Messages) -> str:
     lines += [f"- {_clock(ts, end)} {text}" for ts, text in items] or ["- " + messages("ho_none")]
     lines += ["", "### " + messages("ho_actions_list", count=len(facts.actions)), ""]
     lines += [
-        f"- {_clock(a['ts'], end)} `{a['tool']}` ({a['status']}): `{a['arguments']}`"
+        f"- {_clock(a['ts'], end)} {', '.join(f'`{c}`' for c in a['calls'])} ({a['status']})"
         for a in facts.actions
     ] or ["- " + messages("ho_none")]
+    if facts.failed:
+        lines += ["", "### " + messages("ho_failed", count=len(facts.failed)), ""]
+        lines += [
+            f"- {_clock(a['ts'], end)} `{a['tool']}` ({a['status']}): `{a['arguments']}`"
+            for a in facts.failed
+        ]
+    lines += ["", messages("ho_reads", count=facts.reads)]
     return "\n".join(lines) + "\n"
 
 

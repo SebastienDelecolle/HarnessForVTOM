@@ -10,7 +10,7 @@ Rules:
 
 **{situation}**: the state now: engines, agents, jobs in error, jobs running.
 **{incidents}**: the alerts and widget errors of the period, grouped by job or object, with their times.
-**{actions}**: what was done on VTOM, from the list of actions. Say if a call was rejected or failed. If the list is empty, write "{none}".
+**{actions}**: what was changed on VTOM, from the list of changes: name the operations and the objects, with times. Then the rejected or failed calls. Give the successful read calls as one number only. If there is no change, write "{none}" and the number of reads.
 **{watch}**: the open points for the next shift: jobs still in error, numbers going the wrong way, actions to check.
 
 Facts:

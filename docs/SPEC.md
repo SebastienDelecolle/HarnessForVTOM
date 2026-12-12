@@ -562,7 +562,7 @@ The harness has five ready-made widgets: engines ON (`ratio`), agents OK (`ratio
 
 - **Add the recommended widgets** adds the missing ones to a server, then writes the query of each widget that has an empty `code`, and the `detail` query of engines, agents and jobs per status. **Write with the assistant** does it for one widget, also a custom one (the LLM uses its title and columns).
 - Code Mode servers only. The LLM gets **only** `vtom_search` and `vtom_schema`, at most 8 rounds. It answers with the code. It never calls `vtom_execute`.
-- The harness refuses code that calls an operation whose name starts with a write verb (`create`, `update`, `delete`, `run`, `hold`, `release`...). Otherwise it runs the code once with `vtom_execute` and checks the shape (§10.5). On a failure, it sends the error and the start of the masked result to the LLM. Three versions of the code at most.
+- The harness refuses code that calls an operation whose name starts with a write verb (`create`, `update`, `delete`, `run`, `hold`, `release`...), also after a group prefix (`vtom.domain_createApplication`) or in a bracket call (`vtom["domain_createApplication"]`). Otherwise it runs the code once with `vtom_execute` and checks the shape (§10.5). On a failure, it sends the error and the start of the masked result to the LLM. Three versions of the code at most.
 - Tool results, errors and results are masked (§7) before they go to the LLM.
 - The page shows the code and a preview. The operator checks the code, then saves.
 - `POST /api/widget/build {config, server_id, widget}` returns `ok`, `code`, `error`, `preview`, `attempts`, `cost_usd`. Audit: one `widget_build` record (`widget`, `ok`, `attempts`, `error`, `code`, `cost_usd`).
@@ -620,7 +620,8 @@ Three read queries of a server, in the configuration: `job_search`, `job_log` an
 
 **Handover** writes the note for the operator of the next shift. `hfv handover [--hours 8] [-s SERVER] [-o FILE]` does the same in the terminal.
 
-- The harness collects the facts without the LLM: the current dashboard (in the terminal, the widgets run once), the trend changes of the period, and from the audit log of the server: the alerts, the widget errors, and the calls to action-tier tools (`tool_call`, rejected `approval`, `tool_denied`), with an excerpt of their arguments. At most 40 items of each list, the most recent.
+- The harness collects the facts without the LLM: the current dashboard (in the terminal, the widgets run once), the trend changes of the period, and from the audit log of the server: the alerts, the widget errors, and the calls to action-tier tools (`tool_call`, rejected `approval`, `tool_denied`). At most 40 items of each list, the most recent.
+- The calls are sorted in three groups. Changes: a classic action tool, or `vtom_execute` code that calls a write operation (same test as §10.7), whatever the result, with the write operations found. Failed: other calls that were rejected, denied or failed. Reads: other calls without error, given as a number only.
 - One LLM request, with no tool (`prompts/handover.md`). The facts are masked (§7). The note has four sections: situation, incidents, actions, to watch; 200 words at most, in the interface language.
 - The document adds a title, the period, and the raw lists of alerts and actions with the real values. The page shows it, with **Copy** and **Download (.md)**. The period is 4, 8, 12 or 24 hours (1 to 48 with `POST /api/handover {hours}`).
 - Audit: a `handover` record (`hours`, `alerts`, `actions`, `cost_usd`). The cost adds to the usage of the session.

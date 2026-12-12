@@ -84,6 +84,12 @@ def test_extract_and_check_code() -> None:
     refused = widget_builder.check_code("await vtom.updateJob({name: 'A'}); return 1;")
     assert refused is not None and "vtom.updateJob" in refused
     assert widget_builder.check_code("await vtom . deleteJob('A')") is not None
+    # Operation names with a group prefix, and bracket calls.
+    refused = widget_builder.check_code("await vtom.domain_createApplication({});")
+    assert refused == "the code calls vtom.domain_createApplication, which may change VTOM"
+    assert widget_builder.check_code('vtom["monitoring_rerunJob"]({})') is not None
+    for read in ("domain_getJobs", "monitoring_getJobLastLog", "monitoring_getAgentsStatus"):
+        assert widget_builder.check_code(f"return await vtom.{read}({{}});") is None
 
 
 async def test_build_first_try() -> None:

@@ -51,6 +51,14 @@ def _audit(path: Path) -> None:
             decision="approved",
             result_status="ok",
         ),
+        rec(
+            0.9,
+            "tool_call",
+            tool="vtom_execute",
+            arguments={"code": "vtom.domain_getJobs({})"},
+            result_status="ok",
+        ),
+        rec(0.8, "tool_call", tool="rerun_job", arguments={"job": "J"}, result_status="error"),
         rec(1, "tool_call", server="other", tool="vtom_execute", arguments={}, result_status="ok"),
         "not json",
     ]
@@ -114,16 +122,21 @@ def test_collect(tmp_path: Path) -> None:
         "new job in error: BACKUP_DB on srv-db01.example.com"
     ]
     assert facts.errors[0]["text"] == "no answer after 30 s"
-    assert [(a["tool"], a["status"]) for a in facts.actions] == [
-        ("vtom_execute", "rejected"),
-        ("vtom_execute", "ok"),
+    # Changes: the write call in the code, and a classic action tool, whatever the result.
+    assert [(a["calls"], a["status"]) for a in facts.actions] == [
+        (["vtom.rerunJob"], "ok"),
+        (["rerun_job"], "error"),
     ]
+    # A rejected call that only reads; a successful read is only counted.
+    assert [(a["tool"], a["status"]) for a in facts.failed] == [("vtom_execute", "rejected")]
+    assert facts.reads == 1
     assert facts.changes == [("Moteurs ON", {"value": 4, "total": 4}, {"value": 3, "total": 4})]
     text = handover.facts_text(facts)
     assert "- Moteurs ON: 3 / 4" in text and "- Jobs par statut: OK 40, Erreur 2" in text
     assert "job=BACKUP_DB, app=NIGHTLY" in text and "Agents: error: boom" in text
     assert "Moteurs ON: 4 / 4 -> 3 / 4" in text
-    assert 'vtom_execute [ok] {"code": "vtom.rerunJob(\'BACKUP_DB\')"}' in text
+    assert "[ok] vtom.rerunJob: vtom.rerunJob('BACKUP_DB')" in text
+    assert "Successful read calls: 1" in text
     assert not handover.is_action("vtom_search") and handover.is_action("rerun_job")
     assert handover.read_audit(tmp_path / "none.jsonl", NOW, "x") == []
 
@@ -140,7 +153,9 @@ async def test_write_masks_the_facts(tmp_path: Path) -> None:
     assert "Période : du " in text and "(8 h)" in text and "3 moteurs sur 4" in text
     assert "### Alertes et erreurs de widgets (2)" in text
     assert "srv-db01.example.com" in text  # the local document has the real values
-    assert "### Actions sur VTOM (2)" in text and "`vtom_execute` (rejected)" in text
+    assert "### Modifications sur VTOM (2)" in text and "`vtom.rerunJob` (ok)" in text
+    assert "### Appels refusés ou en échec (1)" in text and "`vtom_execute` (rejected)" in text
+    assert "Appels de lecture sans erreur : 1." in text
 
 
 async def test_handover_endpoint(tmp_path: Path) -> None:

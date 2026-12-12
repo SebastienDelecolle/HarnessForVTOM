@@ -295,8 +295,8 @@
 
   /* Detail sheet */
   .sheet-back { position: fixed; inset: 0; background: rgba(8, 14, 24, .5); z-index: 20; display: none; place-items: center; padding: 24px; }
-  .sheet-back.open { display: grid; }
-  .sheet { width: min(980px, 100%); max-height: min(760px, 100%); background: var(--surface); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0, 0, 0, .3); }
+  .sheet-back.open { display: flex; align-items: center; justify-content: center; }
+  .sheet { width: min(980px, 100%); max-height: min(760px, 100%); min-height: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0, 0, 0, .3); }
   .sheet header { display: flex; align-items: center; gap: 10px; padding: 16px 18px 12px; }
   .sheet header h2 { font: 600 17px/1.2 var(--font-display); margin: 0; }
   .sheet .tools { display: flex; gap: 10px; align-items: center; padding: 0 18px 12px; flex-wrap: wrap; }
