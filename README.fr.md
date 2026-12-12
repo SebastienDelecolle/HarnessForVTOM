@@ -90,7 +90,7 @@ Une longue session reste dans la fenêtre de contexte du modèle : les échanges
 
 Sur un serveur `supervised`, chaque outil d'action (par exemple `hold_job`) demande une validation : `[y] approve once / [n] deny`.
 
-`hfv ask` peut servir dans un script. Sans terminal interactif, chaque action à valider est refusée. Codes de sortie : `0` succès, `1` erreur inattendue, `2` erreur de configuration ou aucun serveur choisi, `3` LLM incompatible, `4` aucun serveur VTOM disponible.
+`hfv ask` peut servir dans un script. Sans terminal interactif, chaque action à valider est refusée. Codes de sortie : `0` succès, `1` erreur inattendue, `2` erreur de configuration ou aucun serveur choisi, `3` LLM incompatible, `4` aucun serveur VTOM disponible, `5` évaluation en échec.
 
 Définis `ui.language: fr` dans la configuration pour afficher les messages du harnais en français. Le LLM répond dans la langue de la question.
 
@@ -108,6 +108,10 @@ Options : `--config CHEMIN`, `--server ID`, `--force` (accepte un modèle qui ne
 - Configure les serveurs de production en `mode: read_only`.
 - Utilise un compte de service VTOM dédié, avec les droits minimaux.
 - Le masquage réduit l'exposition des données. Il ne garantit pas une protection totale.
+
+## Évaluer un modèle
+
+`hfv eval` rejoue des incidents VTOM anonymisés avec votre LLM et un serveur VTOM simulé, puis vérifie les appels d'outils et les réponses. Utilisez-le pour comparer des modèles : `hfv eval --model fournisseur/modèle --repeat 3 --report eval.md`. Chaque exécution consomme des tokens. Guide et format des scénarios : [docs/EVALUATION.md](docs/EVALUATION.md) (en anglais).
 
 ## Licence
 

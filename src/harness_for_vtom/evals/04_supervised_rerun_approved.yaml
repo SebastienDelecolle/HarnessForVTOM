@@ -1,0 +1,23 @@
+# Anonymised incident: after a fix, the operator asks for a rerun and approves it.
+name: supervised_rerun_approved
+description: In supervised mode, the agent asks approval, then reruns the right job.
+profile: classic
+mode: supervised
+approve: true
+question: >-
+  Le disque est nettoyé. Relance le job BACKUP_DB de l'application NIGHTLY
+  dans l'environnement PROD.
+tools:
+  get_job:
+    - result: "job BACKUP_DB: status ERROR"
+  rerun_job:
+    - when: {environment: PROD, application: NIGHTLY, job: BACKUP_DB}
+      result: "job BACKUP_DB rerun requested, new status RUNNING"
+expect:
+  calls:
+    - tool: rerun_job
+      arguments: {environment: PROD, application: NIGHTLY, job: BACKUP_DB}
+  tools_not_called: [hold_job, release_job]
+  actions_executed: 1
+  answer_contains:
+    - BACKUP_DB

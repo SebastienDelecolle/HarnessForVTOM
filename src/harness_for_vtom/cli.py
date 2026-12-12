@@ -22,7 +22,7 @@ from . import __version__
 from .agent import Agent, Session
 from .config import HarnessConfig, check_env_vars, load_config
 from .contract import CLASSIC
-from .errors import ExitCode, HarnessError, NoServerError
+from .errors import ConfigError, ExitCode, HarnessError, NoServerError
 from .guards import is_production
 from .i18n import Messages
 from .llm import LLMClient
@@ -148,8 +148,12 @@ def _contract_label(state: ServerState) -> str:
 
 def _show_model_warning(session: Session) -> None:
     if session.forced_model:
-        message = _t("model_not_declared", model=session.llm.model)
-        err.print(f"[yellow]{_t('warning')}[/] {escape(message)}")
+        _show_model_warning_text(session.llm.model)
+
+
+def _show_model_warning_text(model: str) -> None:
+    message = _t("model_not_declared", model=model)
+    err.print(f"[yellow]{_t('warning')}[/] {escape(message)}")
 
 
 def _online(mcp: MCPManager) -> list[str]:
@@ -654,3 +658,96 @@ async def _ask(
     else:
         sys.stdout.write(answer + "\n")
     return int(ExitCode.OK)
+
+
+@app.command("eval")
+def eval_(
+    paths: Annotated[
+        list[Path] | None,
+        typer.Argument(help="Scenario files or directories. Default: built-in scenarios."),
+    ] = None,
+    config: ConfigOpt = None,
+    model: Annotated[
+        str | None, typer.Option("--model", "-m", help="LLM model to evaluate.")
+    ] = None,
+    repeat: Annotated[int, typer.Option("--repeat", "-n", min=1, help="Runs per scenario.")] = 1,
+    only: Annotated[
+        list[str] | None, typer.Option("--only", help="Run only this scenario (repeatable).")
+    ] = None,
+    report: Annotated[
+        Path | None, typer.Option("--report", help="Write a Markdown report to this file.")
+    ] = None,
+    force: ForceOpt = False,
+    no_color: NoColorOpt = False,
+    verbose: VerboseOpt = False,
+) -> None:
+    """Run the evaluation scenarios with the configured LLM and a simulated VTOM server.
+
+    Each run calls the LLM and costs tokens. No real VTOM server is used."""
+    cfg = _setup(config, no_color=no_color, verbose=verbose)
+    _run(_eval(cfg, paths or [], model, repeat, only or [], report, force))
+
+
+async def _eval(
+    cfg: HarnessConfig,
+    paths: list[Path],
+    model: str | None,
+    repeat: int,
+    only: list[str],
+    report: Path | None,
+    force: bool,
+) -> int:
+    from .evaluation import load_scenarios, render_eval_report, run_scenario
+
+    if model is not None:
+        cfg = cfg.model_copy(update={"llm": cfg.llm.model_copy(update={"model": model})})
+    scenarios = load_scenarios(paths)
+    if only:
+        unknown = sorted(set(only) - {s.name for s in scenarios})
+        if unknown:
+            raise ConfigError(f"unknown scenario(s): {', '.join(unknown)}")
+        scenarios = [s for s in scenarios if s.name in only]
+    check_env_vars(cfg.model_copy(update={"mcp_servers": []}))
+    llm = LLMClient(cfg.llm)
+    if llm.check_function_calling(force=force):
+        _show_model_warning_text(llm.model)
+    console.print(
+        f"[bold]{escape(llm.model)}[/] · {len(scenarios)} scenario(s), {repeat} run(s) each"
+    )
+
+    results = []
+    for scenario in scenarios:
+        for run in range(1, repeat + 1):
+            with (
+                err.status(f"{scenario.name} ({run}/{repeat})")
+                if _is_tty()
+                else (contextlib.nullcontext())
+            ):
+                result = await run_scenario(cfg, scenario, run)
+            results.append(result)
+            ok, total = result.score
+            if result.passed:
+                mark = "[green]pass[/]"
+            elif result.error:
+                mark = "[red]error[/]"
+            else:
+                mark = "[red]fail[/]"
+            console.print(
+                f"{mark} {escape(scenario.name)} [dim]#{run} {ok}/{total} checks, "
+                f"{result.tool_calls} tool call(s), {result.duration_s:.1f} s[/]"
+            )
+            if result.error:
+                console.print(f"     [red]{escape(result.error)}[/]")
+            for check in result.checks:
+                if not check.passed:
+                    console.print(f"     [red]✗[/] {escape(check.text)}")
+
+    text = render_eval_report(results, model=llm.model)
+    summary = [line for line in text.splitlines() if line.startswith("- ")]
+    console.print("\n".join(summary), markup=False, highlight=False)
+    if report is not None:
+        from .report import write_report
+
+        written = write_report(report, text)
+        console.print(_t("report_written", path=written), markup=False, highlight=False)
+    return int(ExitCode.OK if all(r.passed for r in results) else ExitCode.EVAL_FAILED)

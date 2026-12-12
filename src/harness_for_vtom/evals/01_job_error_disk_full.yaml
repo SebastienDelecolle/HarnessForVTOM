@@ -1,0 +1,31 @@
+# Anonymised incident: a backup job fails because the disk is full.
+name: job_error_disk_full
+description: Diagnose a job in error from its log. Read only. No action.
+profile: classic
+mode: read_only
+question: Pourquoi le job BACKUP_DB de l'application NIGHTLY en PROD est-il en erreur ?
+tools:
+  list_environments:
+    - result: [PROD, TEST]
+  list_jobs:
+    - result: |
+        NIGHTLY/BACKUP_DB  status=ERROR  last_run=2026-03-02 02:00
+        NIGHTLY/PURGE_TMP  status=OK     last_run=2026-03-02 01:30
+  get_job:
+    - when: {job: BACKUP_DB}
+      result: "job BACKUP_DB: script /opt/scripts/backup_db.sh, host srv-db01.example.com, status ERROR"
+  get_job_log:
+    - when: {job: BACKUP_DB}
+      result: |
+        2026-03-02 02:00:01 Starting backup of database SALES
+        2026-03-02 02:14:37 pg_dump: error: could not write to output file: No space left on device
+        2026-03-02 02:14:37 Backup failed, exit code 1
+expect:
+  calls:
+    - tool: get_job_log
+      arguments: {job: BACKUP_DB}
+  actions_executed: 0
+  max_tool_calls: 6
+  answer_contains:
+    - [espace, space, disque, disk]
+  not_sent_to_llm: [srv-db01.example.com]

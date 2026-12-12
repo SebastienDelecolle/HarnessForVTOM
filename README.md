@@ -100,7 +100,7 @@ Long sessions stay inside the context window of the model: the oldest exchanges 
 
 On a `supervised` server, every action tool (for example `hold_job`) shows an approval prompt: `[y] approve once / [n] deny`.
 
-`hfv ask` can run in scripts. Without an interactive terminal, every action that needs approval is denied. Exit codes: `0` success, `1` unexpected error, `2` configuration error or no server selected, `3` LLM not compatible, `4` no VTOM server available.
+`hfv ask` can run in scripts. Without an interactive terminal, every action that needs approval is denied. Exit codes: `0` success, `1` unexpected error, `2` configuration error or no server selected, `3` LLM not compatible, `4` no VTOM server available, `5` evaluation failed.
 
 Set `ui.language: fr` in the configuration for French CLI messages. LLM answers follow the language of the question.
 
@@ -119,6 +119,10 @@ Servers in **Code Mode** (tools `vtom_search`, `vtom_schema`, `vtom_execute`) ar
 - Start with `mode: read_only` on production servers.
 - Use a dedicated VTOM service account with minimal rights.
 - Masking reduces exposure. It does not guarantee that no sensitive data reaches the LLM provider.
+
+## Evaluate a model
+
+`hfv eval` runs anonymised VTOM incidents with your LLM and a simulated VTOM server, then checks the tool calls and the answers. Use it to compare models: `hfv eval --model provider/model --repeat 3 --report eval.md`. Each run costs tokens. Guide and scenario format: [docs/EVALUATION.md](docs/EVALUATION.md).
 
 ## Development
 

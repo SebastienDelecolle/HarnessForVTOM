@@ -9,6 +9,7 @@ class ExitCode(IntEnum):
     CONFIG = 2
     LLM_INCOMPATIBLE = 3
     NO_SERVER = 4
+    EVAL_FAILED = 5
 
 
 class HarnessError(Exception):

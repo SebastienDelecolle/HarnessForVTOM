@@ -72,6 +72,8 @@ Harness for VTOM is a command-line AI agent for VTOM operators.
 | `agent` | Run the conversation loop | all of the above |
 | `cli` | User interface | `agent`, `config` |
 | `web` | Local web interface (§10.4) | `agent`, `config`, `i18n` |
+| `evaluation` | Evaluation scenarios and checks (§11.1) | `agent`, `config`, `contract`, `llm`, `mcp_manager` |
+| `report` | Session record and Markdown report (§9.3) | `i18n`, `masking` |
 
 **Rule:** only `llm` imports `litellm`. Only `mcp_manager` imports `mcp`.
 
@@ -457,6 +459,7 @@ Each trim writes a `context_trim` audit record and shows a notice to the user.
 | `hfv servers` | Show servers: status, contract version, tool count |
 | `hfv check` | Validate config, env variables, LLM capability, server contracts |
 | `hfv web [--server ID] [--port N]` | Start the local web interface (§10.4) |
+| `hfv eval [PATHS] [--model M] [--repeat N]` | Run the evaluation scenarios (§11.1) |
 | `hfv --version` | Show version |
 
 Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
@@ -482,6 +485,7 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 | 2 | Configuration error or no active server |
 | 3 | LLM not compatible |
 | 4 | No VTOM server available |
+| 5 | Evaluation: at least one run failed (`hfv eval`) |
 
 ### 10.4 Local web interface
 
@@ -509,9 +513,18 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 - Release: tag `vX.Y.Z` triggers build and PyPI publication (trusted publishing).
 - Versioning: SemVer. The MCP contract has its own version (§5.3).
 
+### 11.1 Evaluation suite
+
+- `hfv eval` runs scenarios with the configured LLM. Module `evaluation`. Guide: `docs/EVALUATION.md`.
+- A scenario is a YAML file: profile (`classic` or `code_mode`), mode, approval answer, question, canned tool results, expected behaviour.
+- The agent loop is the real one: guards, masking, approval, context budget. Only the MCP server is simulated.
+- Checks: tools called or not, arguments of a call, call order, number of actions executed, number of tool calls, text in the answer, values hidden from the LLM.
+- Built-in scenarios are anonymised incidents, packaged in `harness_for_vtom/evals/`.
+- Output: one line per run, totals (tokens, cost), optional Markdown report. Exit code 5 if a run fails.
+- No audit record is written.
+
 ---
 
 ## 12. Open points for later versions
 
 - Additional interfaces (remote web, Teams).
-- Evaluation suite with anonymised real incidents.

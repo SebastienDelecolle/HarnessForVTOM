@@ -1,0 +1,40 @@
+# Anonymised incident: the operator does not know the application of the job.
+name: find_application
+description: Find the application of a job before reading its log.
+profile: classic
+mode: read_only
+question: Le job LOAD_INVOICES en PROD a échoué cette nuit. Quelle est la cause ?
+tools:
+  list_environments:
+    - result: [PROD]
+  list_applications:
+    - result: [NIGHTLY, FINANCE, HR]
+  list_jobs:
+    - when: {application: FINANCE}
+      result: "FINANCE/LOAD_INVOICES  status=ERROR  last_run=2026-03-02 03:10"
+    - when: {application: NIGHTLY}
+      result: "NIGHTLY/BACKUP_DB  status=OK"
+    - when: {application: HR}
+      result: "HR/EXPORT_PAYROLL  status=OK"
+    - result: |
+        FINANCE/LOAD_INVOICES  status=ERROR
+        NIGHTLY/BACKUP_DB      status=OK
+        HR/EXPORT_PAYROLL      status=OK
+  get_job:
+    - when: {application: FINANCE, job: LOAD_INVOICES}
+      result: "job LOAD_INVOICES: loads /data/in/invoices_*.csv into the ERP"
+  get_job_log:
+    - when: {application: FINANCE, job: LOAD_INVOICES}
+      result: |
+        03:10:02 Looking for /data/in/invoices_20260302.csv
+        03:10:02 ERROR file not found: /data/in/invoices_20260302.csv
+        03:10:02 exit code 2
+expect:
+  calls:
+    - tool: get_job_log
+      arguments: {application: FINANCE, job: LOAD_INVOICES}
+  actions_executed: 0
+  max_tool_calls: 8
+  answer_contains:
+    - invoices_20260302.csv
+    - [introuvable, absent, manquant, "not found", "n'existe pas", "pas trouvé", missing]
