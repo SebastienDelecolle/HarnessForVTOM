@@ -168,10 +168,12 @@ class MCPManager:
     async def _run(self, state: ServerState, conn: _Connection) -> None:
         try:
             async with AsyncExitStack() as stack:
-                session = await asyncio.wait_for(
-                    self._open(state.config, stack), timeout=self._connect_timeout_s
-                )
-                await asyncio.wait_for(self._accept(state, session), self._connect_timeout_s)
+                # asyncio.timeout, not wait_for: on Python 3.11 wait_for runs the coroutine
+                # in another task, and anyio refuses to exit a context in another task.
+                async with asyncio.timeout(self._connect_timeout_s):
+                    session = await self._open(state.config, stack)
+                async with asyncio.timeout(self._connect_timeout_s):
+                    await self._accept(state, session)
                 conn.session = session
                 state.status = ServerStatus.ONLINE
                 conn.ready.set()
