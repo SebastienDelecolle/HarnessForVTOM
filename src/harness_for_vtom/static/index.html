@@ -842,7 +842,14 @@ function jobList(w, rows, columns) {
   }
   return list;
 }
-function table(columns, rows, ask, askBad) {
+// onOff: the status shows as Started / Stopped (interface language), the raw one in the tooltip.
+function onOffLabel(value) {
+  const lvl = level(value);
+  if (lvl === "lvl-bad") return L.status_stopped;
+  if (lvl === "lvl-run" || lvl === "lvl-ok") return L.status_started;
+  return value;
+}
+function table(columns, rows, ask, askBad, onOff) {
   const box = el("div", "tbl"), t = el("table"), thead = el("thead"), head = el("tr");
   for (const col of columns) head.appendChild(el("th", "", col));
   const statusCol = columns.find((c) => STATUS_COLS.test(c));
@@ -853,10 +860,15 @@ function table(columns, rows, ask, askBad) {
   const tbody = el("tbody");
   for (const row of rows) {
     const tr = el("tr", ask ? "ask" : "");
+    const shown = onOff && statusCol ? {...row, [statusCol]: onOffLabel(row[statusCol] ?? "")} : row;
     for (const col of columns) {
       const value = row[col] ?? "";
       const td = el("td");
-      if (STATUS_COLS.test(col)) td.appendChild(el("span", "pill " + level(value), value));
+      if (STATUS_COLS.test(col)) {
+        const pill = el("span", "pill " + level(value), shown[col] ?? "");
+        if (shown[col] !== value) pill.title = value;
+        td.appendChild(pill);
+      }
       else if (/job|name|nom|app|env|script|engine|agent|host|moteur/i.test(col)) { td.className = "mono"; td.textContent = value; }
       else { td.className = "num"; td.textContent = value; }
       tr.appendChild(td);
@@ -870,7 +882,7 @@ function table(columns, rows, ask, askBad) {
     }
     // An abnormal (red) status takes the askBad question when the widget has one.
     const q = askBad && statusCol && level(row[statusCol] || "") === "lvl-bad" ? askBad : ask;
-    if (q) clickable(tr, () => { closeSheet(); askChat(fmt(q, row)); });
+    if (q) clickable(tr, () => { closeSheet(); askChat(fmt(q, shown)); });
     tbody.appendChild(tr);
   }
   t.appendChild(tbody); box.appendChild(t);
@@ -1034,7 +1046,7 @@ function widgetPanel(w) {
       c.appendChild(ok);
       return c;
     }
-    c.appendChild(jobs ? jobList(w, rows, columns) : table(columns, rows, w.ask, w.ask_bad));
+    c.appendChild(jobs ? jobList(w, rows, columns) : table(columns, rows, w.ask, w.ask_bad, w.on_off));
     if (rows.length < total) c.appendChild(el("div", "hint", fmt(L.dash_rows, {shown: rows.length, total})));
     else if (w.ask) c.appendChild(el("div", "hint", L.dash_ask_hint));
   }
@@ -1121,7 +1133,7 @@ function drawSheet() {
     const ok = el("div", "all-clear sheet-pad"); ok.style.padding = "24px 18px";
     ok.appendChild(el("span", "", L.dash_no_rows)); body.appendChild(ok); return;
   }
-  body.appendChild(table(sheetData.columns, rows, sheetData.ask, sheetData.ask_bad));
+  body.appendChild(table(sheetData.columns, rows, sheetData.ask, sheetData.ask_bad, sheetData.on_off));
 }
 // Open the sheet on a list. load() returns the api() answer of a widget result.
 async function openList(title, label, load) {
@@ -1145,7 +1157,7 @@ async function openList(title, label, load) {
     const e = el("div", "err-text"); e.style.padding = "18px"; e.textContent = r.data.error || r.error;
     body.appendChild(e); return;
   }
-  sheetData = {...r.data.data, ask: r.data.ask, ask_bad: r.data.ask_bad};
+  sheetData = {...r.data.data, ask: r.data.ask, ask_bad: r.data.ask_bad, on_off: r.data.on_off};
   sheetRows = sheetData.rows;
   $("sheet-foot").textContent = sheetData.ask ? L.dash_ask_hint : "";
   drawSheet();
@@ -1912,6 +1924,7 @@ function tabDashboard(c) {
         field(g, L.set_w_columns, cols);
         field(g, L.set_w_ask, text(w, "ask", {nullable: true}), null, true);
         field(g, L.set_w_ask_bad, text(w, "ask_bad", {nullable: true}), null, true);
+        const oo = el("div", "field full"); check(oo, w, "on_off", L.set_w_on_off); g.appendChild(oo);
       }
       const al = el("div", "field full"); check(al, w, "alert", L.set_w_alert); g.appendChild(al);
       let detailTa = null;
@@ -1921,7 +1934,7 @@ function tabDashboard(c) {
         det.appendChild(el("small", "", L.set_w_detail_help));
         if (!w.detail) {
           const addD = btn(L.set_w_detail_add, () => {
-            w.detail = {tool: "vtom_execute", arguments: {code: ""}, path: null, columns: [], filter_key: "status", ask: null, ask_bad: null, max_rows: 500};
+            w.detail = {tool: "vtom_execute", arguments: {code: ""}, path: null, columns: [], filter_key: "status", ask: null, ask_bad: null, on_off: false, max_rows: 500};
             touch(); renderSettings();
           }, "quiet");
           addD.style.alignSelf = "flex-start";
@@ -1939,6 +1952,7 @@ function tabDashboard(c) {
           if (w.kind === "counters") field(dg, L.set_w_filter_key, text(d, "filter_key"));
           field(dg, L.set_w_ask, text(d, "ask", {nullable: true}), null, true);
           field(dg, L.set_w_ask_bad, text(d, "ask_bad", {nullable: true}), null, true);
+          const doo = el("div", "field full"); check(doo, d, "on_off", L.set_w_on_off); dg.appendChild(doo);
           const drow = el("div", "row"); drow.style.alignItems = "center";
           const dres = el("span", "result");
           const dtest = btn(L.set_w_detail_test, async () => {

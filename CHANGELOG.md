@@ -20,6 +20,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Row questions: `ask_bad` (widget and detail) is the question for a row whose status is abnormal (red); `ask` stays the question for the other rows. Engines: « Pourquoi le moteur de l'environnement {env} est-il en état {status} ? » when stopped, « Depuis quand le moteur de l'environnement {env} est-il allumé ? » when running.
+- `on_off` (widget and detail): the status shows as « Démarré » / « Stop » (« Started » / « Stopped » in English), the raw status in the tooltip. Engines and agents use it.
 - Agents: « Pourquoi l'agent {agent} est-il en état {status} ? » when abnormal, « Depuis quand l'agent {agent} est-il allumé ? » otherwise (the host is no longer in the question).
 - Errors per status: a click on a job of the detail asks « Pourquoi le job {job} de l'application {app} en {env} est-il en erreur ? », like jobs in error.
 - Status colours: every abnormal status is red (stopped, off, down, unknown, unreachable, lost, timeout, not running... besides error, failed, aborted, KO), in the page and for the alerts.

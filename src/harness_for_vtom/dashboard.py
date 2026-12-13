@@ -34,6 +34,7 @@ class WidgetResult:
     error: str | None = None
     ask: str | None = None
     ask_bad: str | None = None
+    on_off: bool = False
     has_detail: bool = False
     updated: str = field(default_factory=lambda: datetime.now().astimezone().strftime("%H:%M:%S"))
     duration_ms: int = 0
@@ -133,6 +134,7 @@ async def run_widget(
         ok=False,
         ask=widget.ask,
         ask_bad=widget.ask_bad,
+        on_off=widget.on_off,
         has_detail=widget.detail is not None and not empty_code(detail_widget(widget)),
     )
     if empty_code(widget):
@@ -181,6 +183,7 @@ def detail_widget(widget: WidgetConfig) -> WidgetConfig:
         columns=d.columns,
         ask=d.ask,
         ask_bad=d.ask_bad,
+        on_off=d.on_off,
         max_rows=min(d.max_rows, 500),
     )
 
@@ -196,7 +199,13 @@ async def run_detail(
     """Run the detail query. With a label (counters), keep the rows of that label."""
     table = detail_widget(widget)
     result = WidgetResult(
-        widget.id, widget.title, "table", ok=False, ask=table.ask, ask_bad=table.ask_bad
+        widget.id,
+        widget.title,
+        "table",
+        ok=False,
+        ask=table.ask,
+        ask_bad=table.ask_bad,
+        on_off=table.on_off,
     )
     if empty_code(table):
         result.error = "the detail code is empty"

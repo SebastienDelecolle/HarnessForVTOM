@@ -529,7 +529,7 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 The web page shows a VTOM dashboard on the left and the chat on the right.
 
 - A built-in card shows each server: status, mode, VTOM version.
-- The other cards are **widgets** of the active server, from `mcp_servers[].dashboard`. Each widget has `id`, `title`, `kind`, `tool`, `arguments`, and optional `path`, `columns`, `ask`, `ask_bad`, `max_rows`. `ask` is the question put in the chat on a row click; `ask_bad`, if set, replaces it for a row whose status is abnormal (red). The `detail` query has the same two fields.
+- The other cards are **widgets** of the active server, from `mcp_servers[].dashboard`. Each widget has `id`, `title`, `kind`, `tool`, `arguments`, and optional `path`, `columns`, `ask`, `ask_bad`, `max_rows`. `ask` is the question put in the chat on a row click; `ask_bad`, if set, replaces it for a row whose status is abnormal (red). `on_off: true` shows the status column as Started / Stopped in the interface language (abnormal = Stopped, running or OK = Started, the raw status in the tooltip); the questions use the shown value. The `detail` query has the same three fields; the engines and agents presets set `on_off` on their detail.
 - A widget runs one MCP tool call **without the LLM**. The result must be JSON. `path` selects a part of it (dotted, numbers for list items).
 - Kinds and data:
   - `ratio`: `{"value": N, "total": M}` or `[N, M]`. Example: engines ON / engines.

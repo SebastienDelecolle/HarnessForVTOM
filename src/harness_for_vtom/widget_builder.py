@@ -82,6 +82,8 @@ class Preset:
     detail_goal: str | None = None
     """ratio and counters: the objects behind the numbers, shown on a click."""
     detail_columns: tuple[str, ...] = ()
+    detail_on_off: bool = False
+    """The detail status shows as Started / Stopped (engines, agents)."""
     alert: bool = False
 
 
@@ -95,6 +97,7 @@ PRESETS: tuple[Preset, ...] = (
         detail_goal="One row per environment with the keys env (environment name) and "
         "status (engineStatus of the environment). Agents are not engines.",
         detail_columns=("env", "status"),
+        detail_on_off=True,
         alert=True,
     ),
     Preset(
@@ -105,6 +108,7 @@ PRESETS: tuple[Preset, ...] = (
         detail_goal="All VTOM agents. One row per agent with the keys agent (name), host, "
         "status, version (if the API gives it).",
         detail_columns=("agent", "host", "status", "version"),
+        detail_on_off=True,
         alert=True,
     ),
     Preset(
@@ -151,6 +155,7 @@ def preset_widget(
             columns=list(item.detail_columns),
             ask=detail_ask,
             ask_bad=detail_ask_bad,
+            on_off=item.detail_on_off,
         )
     return WidgetConfig(
         id=item.id,
