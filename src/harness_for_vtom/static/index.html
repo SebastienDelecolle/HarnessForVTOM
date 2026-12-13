@@ -830,12 +830,8 @@ function jobList(w, rows, columns) {
       meta.appendChild(el("span", "", `${c}: ${row[c]}`));
     }
     const inError = lvl === "lvl-bad" || /err|échec|echec|fail/i.test(w.id + " " + w.title);
-    if (row.job && hasLog()) meta.appendChild(logButton(row));
-    if (row.job && inError) {
-      const b = analyseButton(row);
-      if (hasLog()) b.style.marginLeft = "0";  // next to the log button
-      meta.appendChild(b);
-    }
+    // Jobs in error: Analyse only (the log stays in Search a job).
+    if (row.job && inError) meta.appendChild(analyseButton(row));
     li.appendChild(meta);
     if (w.ask) clickable(li, () => askChat(fmt(w.ask, row)));
     list.appendChild(li);
