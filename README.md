@@ -118,6 +118,16 @@ Set `ui.language: fr` in the configuration for French CLI messages. LLM answers 
 
 Options: `--config PATH`, `--server ID`, `--force` (accept a model that does not declare function calling), `--no-color`, `--verbose`.
 
+### Run as a service (Linux)
+
+To start the web interface at boot on a shared server (systemd), from a clone of the repository:
+
+```bash
+sudo ./deploy/install-service.sh --allowed-host 192.168.1.10 --allowed-host vtom-ia
+```
+
+The script prints the page URL with its fixed token. Settings, token and secrets: `/etc/harness-for-vtom/hfv.env`; configuration: `/var/lib/harness-for-vtom/config.yaml` (or the **Settings** page). `systemctl restart harness-for-vtom` applies a change; `journalctl -u harness-for-vtom` shows the logs. Run the script again to update. The page uses plain HTTP: keep it on a trusted network or behind a TLS reverse proxy. Details: [SPEC §10.13](docs/SPEC.md).
+
 ## VTOM MCP server contract
 
 Any MCP server that implements the **VTOM MCP contract** works with this harness. See [docs/SPEC.md §5.3](https://github.com/SebastienDelecolle/HarnessForVTOM/blob/main/docs/SPEC.md#53-vtom-mcp-contract).

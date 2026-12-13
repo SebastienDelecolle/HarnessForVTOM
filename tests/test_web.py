@@ -192,3 +192,26 @@ async def test_export(tmp_path: Path) -> None:
     assert 'filename="hfv-report-' in resp.headers["content-disposition"]
     assert resp.text.startswith("# Compte rendu de session du harnais VTOM")
     assert "All fine" in resp.text
+
+
+async def test_service_mode_allowed_hosts(tmp_path: Path) -> None:
+    state = _state(tmp_path, "read_only")
+    state.token = "fixed-token-for-the-service"
+    app = create_app(state, port=PORT, extra_hosts=["192.168.1.103", "LXC-IA"])
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://192.168.1.103:8765",
+        headers={"X-HFV-Token": state.token},
+    ) as client:
+        assert (await client.get("/")).status_code == 200
+        assert (await client.get("/", headers={"Host": "lxc-ia:8765"})).status_code == 200
+        assert (await client.get("/", headers={"Host": "127.0.0.1:8765"})).status_code == 200
+        assert (await client.get("/", headers={"Host": "evil.example:8765"})).status_code == 403
+        lan = {"Origin": "http://192.168.1.103:8765"}
+        resp = await client.post("/api/command", json={"name": "clear"}, headers=lan)
+        assert resp.status_code == 200
+        evil = {"Origin": "http://evil.example:8765"}
+        resp = await client.post("/api/command", json={"name": "clear"}, headers=evil)
+        assert resp.status_code == 403
+        resp = await client.post("/api/ask", json={"text": "x"}, headers={"X-HFV-Token": "no"})
+        assert resp.status_code == 403

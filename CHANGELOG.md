@@ -7,6 +7,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Service mode: `hfv web --host 0.0.0.0 --allowed-host NAME`, fixed token in `HFV_WEB_TOKEN`, and `deploy/install-service.sh` with the systemd unit `harness-for-vtom.service` started at boot (SPEC §10.13).
 - Favicon: a job chain on the accent colour, inline in the page.
 
 - Starter code for the recommended widgets (except engines) and the job queries, from the `domain_*` and `monitoring_*` operations of the VTOM API in Code Mode. **Add the recommended widgets** tests it first and asks the assistant only when the test fails.

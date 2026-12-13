@@ -474,7 +474,7 @@ Each trim writes a `context_trim` audit record and shows a notice to the user.
 | `hfv ask "QUESTION" [--server ID] [--report FILE]` | Ask one question, print the answer, exit |
 | `hfv servers` | Show servers: status, contract version, tool count |
 | `hfv check` | Validate config, env variables, LLM capability, server contracts |
-| `hfv web [--server ID] [--port N]` | Start the local web interface (§10.4) |
+| `hfv web [--server ID] [--port N] [--host ADDR] [--allowed-host NAME]` | Start the web interface (§10.4, §10.13) |
 | `hfv eval [PATHS] [--model M] [--repeat N]` | Run the evaluation scenarios (§11.1) |
 | `hfv dashboard [--server ID]` | Run the dashboard widgets once (§10.5) |
 | `hfv diagnose JOB [--env ENV] [--app APP] [--server ID]` | Diagnose a job in error, change nothing (§10.9) |
@@ -510,7 +510,7 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 
 `hfv web [--server ID] [--port 8765] [--no-browser]` starts a web page for the same agent.
 
-- The server listens on **127.0.0.1** only. Other computers cannot connect.
+- By default the server listens on **127.0.0.1** only. Other computers cannot connect. Service mode (§10.13) opens it to the network.
 - At each start, the harness creates a random **token** and opens `http://127.0.0.1:PORT/?token=...`. The page keeps the token in the browser tab only.
 - Every request to `/events` and `/api/*` must carry the token. The `Host` header must be `127.0.0.1:PORT` or `localhost:PORT`, and an `Origin` header, if present, must match. Other requests get **403**.
 - One user and one conversation. A page reload shows the conversation again.
@@ -626,6 +626,16 @@ Three read queries of a server, in the configuration: `job_search`, `job_log` an
 - One LLM request, with no tool (`prompts/handover.md`). The facts are masked (§7). The note has four sections: situation, incidents, actions, to watch; 200 words at most, in the interface language.
 - The document adds a title, the period, and the raw lists of alerts and actions with the real values. The page shows it, with **Copy** and **Download (.md)**. The period is 4, 8, 12 or 24 hours (1 to 48 with `POST /api/handover {hours}`).
 - Audit: a `handover` record (`hours`, `alerts`, `actions`, `cost_usd`). The cost adds to the usage of the session.
+
+### 10.13 Service mode
+
+`hfv web` can run as a system service, started at boot, for a team on a shared server.
+
+- `--host ADDR` (`HFV_WEB_HOST`) sets the listen address; `0.0.0.0` accepts other computers. `--port` also reads `HFV_WEB_PORT`.
+- `--allowed-host NAME` (repeat, or `HFV_WEB_ALLOWED_HOSTS=a,b`) adds the names or addresses the browsers use. The `Host` and `Origin` checks of §10.4 accept them besides the local names. With `0.0.0.0`, at least one is required. A specific listen address is allowed automatically.
+- `HFV_WEB_TOKEN` (16 characters at least) sets a fixed token, so the page URL survives a restart. The start message then hides it. Without it, the token stays random.
+- The page uses plain HTTP: put a TLS reverse proxy in front of it outside a trusted network. Still one user and one conversation (§10.4).
+- `deploy/install-service.sh` installs the service on Linux with systemd: `hfv` and its Python under `/opt/harness-for-vtom`, account `hfv`, settings and secrets in `/etc/harness-for-vtom/hfv.env` (root:hfv 640), configuration, audit log and trends in `/var/lib/harness-for-vtom`, unit `harness-for-vtom.service` (`deploy/`) enabled at boot. A service has no system keyring (§3.2): secrets go in `hfv.env`.
 
 ---
 

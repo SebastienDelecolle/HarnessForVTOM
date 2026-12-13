@@ -108,6 +108,16 @@ Définis `ui.language: fr` dans la configuration pour afficher les messages du h
 
 Options : `--config CHEMIN`, `--server ID`, `--force` (accepte un modèle qui ne déclare pas l'appel d'outils), `--no-color`, `--verbose`.
 
+### Lancer comme service (Linux)
+
+Pour démarrer l'interface web au démarrage d'un serveur partagé (systemd), depuis un clone du dépôt :
+
+```bash
+sudo ./deploy/install-service.sh --allowed-host 192.168.1.10 --allowed-host vtom-ia
+```
+
+Le script affiche l'URL de la page avec son jeton fixe. Réglages, jeton et secrets : `/etc/harness-for-vtom/hfv.env` ; configuration : `/var/lib/harness-for-vtom/config.yaml` (ou la page **Paramètres**). `systemctl restart harness-for-vtom` applique un changement ; `journalctl -u harness-for-vtom` affiche les journaux. Relancez le script pour mettre à jour. La page est en HTTP simple : gardez-la sur un réseau de confiance ou derrière un proxy inverse TLS. Détails : [SPEC §10.13](docs/SPEC.md) (en anglais).
+
 ## Serveurs MCP VTOM acceptés
 
 - Serveurs qui respectent le **contrat VTOM MCP** : voir [docs/SPEC.md §5.3](docs/SPEC.md#53-vtom-mcp-contract).

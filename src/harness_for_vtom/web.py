@@ -1,7 +1,8 @@
 """Local web interface (SPEC §10.4).
 
-One user, one conversation. The server listens on 127.0.0.1 only. Every request must
-carry the random session token, and the Host and Origin headers must be local."""
+One user, one conversation. By default the server listens on 127.0.0.1 only. Every request
+must carry the session token, and the Host and Origin headers must be local or one of the
+host names allowed with --allowed-host (service mode, SPEC §10.13)."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import os
 import re
 import secrets
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
@@ -524,19 +525,23 @@ UI_KEYS = (
 )
 
 
-def create_app(state: WebState, *, port: int) -> Starlette:
-    """Build the Starlette application."""
-    allowed_hosts = {f"{host}:{port}" for host in LOCAL_HOSTS}
+def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -> Starlette:
+    """Build the Starlette application.
+
+    extra_hosts: host names or addresses, besides the local ones, that a browser may use
+    to reach the page (Host and Origin headers)."""
+    names = [*LOCAL_HOSTS, *(h.strip().lower() for h in extra_hosts if h.strip())]
+    allowed_hosts = {f"{host}:{port}" for host in names}
     allowed_origins = {f"http://{host}" for host in allowed_hosts}
 
     def guard(
         request: Request, *, token_in_query: bool = False, need_token: bool = True
     ) -> Response | None:
         """Refuse foreign hosts and origins and requests without the session token."""
-        if request.headers.get("host", "") not in allowed_hosts:
+        if request.headers.get("host", "").lower() not in allowed_hosts:
             return JSONResponse({"error": "forbidden host"}, status_code=403)
         origin = request.headers.get("origin")
-        if origin is not None and origin not in allowed_origins:
+        if origin is not None and origin.lower() not in allowed_origins:
             return JSONResponse({"error": "forbidden origin"}, status_code=403)
         if not need_token:
             return None

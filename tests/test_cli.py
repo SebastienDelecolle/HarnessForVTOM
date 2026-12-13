@@ -244,3 +244,31 @@ def test_diagnose(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert "disk full" in result.stdout
     question = script.requests[0][-1]["content"]
     assert "Diagnose the VTOM job BACKUP_DB of application NIGHTLY in environment PROD" in question
+
+
+def test_web_options_default_is_local() -> None:
+    options = cli.web_options("127.0.0.1", [], {})
+    assert options.host == "127.0.0.1"
+    assert options.extra_hosts == ()
+    assert options.token is None
+    assert options.url_host == "127.0.0.1"
+
+
+def test_web_options_service_mode() -> None:
+    env = {"HFV_WEB_ALLOWED_HOSTS": "192.168.1.103, LXC-IA,", "HFV_WEB_TOKEN": "x" * 20}
+    options = cli.web_options("0.0.0.0", ["vtom-ia.local"], env)
+    assert options.host == "0.0.0.0"
+    assert options.extra_hosts == ("vtom-ia.local", "192.168.1.103", "lxc-ia")
+    assert options.token == "x" * 20
+    assert options.url_host == "vtom-ia.local"
+    # A specific listen address is allowed as a host name too.
+    assert cli.web_options("10.0.0.5", [], {}).extra_hosts == ("10.0.0.5",)
+
+
+def test_web_options_refuses_bad_values() -> None:
+    from harness_for_vtom.errors import ConfigError
+
+    with pytest.raises(ConfigError, match="allowed-host"):
+        cli.web_options("0.0.0.0", [], {})
+    with pytest.raises(ConfigError, match="HFV_WEB_TOKEN"):
+        cli.web_options("127.0.0.1", [], {"HFV_WEB_TOKEN": "short"})

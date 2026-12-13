@@ -6,8 +6,10 @@ import asyncio
 import contextlib
 import json
 import logging
+import os
 import sys
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, NoReturn
 
@@ -532,15 +534,32 @@ def web(
     config: ConfigOpt = None,
     server: ServerOpt = None,
     force: ForceOpt = False,
-    port: Annotated[int, typer.Option("--port", "-p", help="Local port.")] = 8765,
+    port: Annotated[int, typer.Option("--port", "-p", envvar="HFV_WEB_PORT", help="Port.")] = 8765,
+    host: Annotated[
+        str,
+        typer.Option(
+            "--host",
+            envvar="HFV_WEB_HOST",
+            help="Listen address. 0.0.0.0 to accept other computers (service mode).",
+        ),
+    ] = "127.0.0.1",
+    allowed_host: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--allowed-host",
+            help="Host name or address the browser uses to reach the page "
+            "(repeat, or HFV_WEB_ALLOWED_HOSTS=a,b).",
+        ),
+    ] = None,
     no_browser: Annotated[
         bool, typer.Option("--no-browser", help="Do not open the web browser.")
     ] = False,
     verbose: VerboseOpt = False,
 ) -> None:
-    """Start the local web interface on http://127.0.0.1:PORT.
+    """Start the web interface on http://127.0.0.1:PORT.
 
-    Without a valid configuration, the page opens on the settings."""
+    Without a valid configuration, the page opens on the settings.
+    HFV_WEB_TOKEN sets a fixed access token (service mode); else it is random."""
     logging.basicConfig(
         level=logging.INFO if verbose else logging.CRITICAL,
         format="%(levelname)s %(name)s: %(message)s",
@@ -559,7 +578,54 @@ def web(
     global _t
     if cfg is not None:
         _t = Messages(cfg.ui.language)
-    _run(_web(cfg, path, error, server, force, port, not no_browser))
+    try:
+        options = web_options(host, allowed_host or [], os.environ)
+    except ConfigError as exc:
+        _fail(exc)
+    _run(_web(cfg, path, error, server, force, port, not no_browser, options))
+
+
+WILDCARD_HOSTS = ("0.0.0.0", "::", "")
+MIN_TOKEN_LEN = 16
+
+
+@dataclass(frozen=True)
+class WebOptions:
+    """Network options of hfv web (SPEC §10.11)."""
+
+    host: str
+    extra_hosts: tuple[str, ...]
+    token: str | None
+    """Fixed token from HFV_WEB_TOKEN, or None for a random one."""
+
+    @property
+    def url_host(self) -> str:
+        """Host name to print in the start URL."""
+        if self.extra_hosts:
+            return self.extra_hosts[0]
+        return "127.0.0.1" if self.host in WILDCARD_HOSTS else self.host
+
+
+def web_options(host: str, allowed: list[str], env: Mapping[str, str]) -> WebOptions:
+    """Read and check the network options. Raise ConfigError on a bad value."""
+    host = host.strip()
+    names: list[str] = []
+    for item in [*allowed, *env.get("HFV_WEB_ALLOWED_HOSTS", "").split(",")]:
+        item = item.strip().lower()
+        if item and item not in names:
+            names.append(item)
+    local = (*WILDCARD_HOSTS, "127.0.0.1", "localhost")
+    if host not in local and host.lower() not in names:
+        names.insert(0, host.lower())
+    token = env.get("HFV_WEB_TOKEN", "").strip() or None
+    if token is not None and len(token) < MIN_TOKEN_LEN:
+        raise ConfigError(f"HFV_WEB_TOKEN must have at least {MIN_TOKEN_LEN} characters")
+    if host in WILDCARD_HOSTS and not names:
+        raise ConfigError(
+            "--host 0.0.0.0 needs --allowed-host (or HFV_WEB_ALLOWED_HOSTS): "
+            "the names or addresses the browsers use to reach the page"
+        )
+    return WebOptions(host=host or "0.0.0.0", extra_hosts=tuple(names), token=token)
 
 
 async def _web(
@@ -570,6 +636,7 @@ async def _web(
     force: bool,
     port: int,
     open_browser: bool,
+    options: WebOptions | None = None,
 ) -> int:
     import webbrowser
 
@@ -577,7 +644,10 @@ async def _web(
 
     from .web import WebState, create_app
 
+    options = options or WebOptions(host="127.0.0.1", extra_hosts=(), token=None)
     state = WebState(session=None, messages=_t, config_path=path, force=force)
+    if options.token is not None:
+        state.token = options.token
     state.setup_error = error
     if cfg is not None:
         with err.status(_t("connecting")):
@@ -588,17 +658,20 @@ async def _web(
     else:
         err.print(f"[yellow]{_t('web_setup')}[/] {escape(state.setup_error or '')}")
     try:
-        app_ = create_app(state, port=port)
+        app_ = create_app(state, port=port, extra_hosts=options.extra_hosts)
         uv_config = uvicorn.Config(
             app_,
-            host="127.0.0.1",
+            host=options.host,
             port=port,
             log_level="info" if logging.getLogger().level <= logging.INFO else "warning",
             timeout_graceful_shutdown=2,
             lifespan="off",
         )
         uv_server = uvicorn.Server(uv_config)
-        url = f"http://127.0.0.1:{port}/?token={state.token}"
+        url = f"http://{options.url_host}:{port}/?token={state.token}"
+        if options.token is not None:
+            # Fixed token: do not write it to the service journal.
+            url = f"http://{options.url_host}:{port}/?token=<HFV_WEB_TOKEN>"
         console.print(_t("web_started", url=url), markup=False, highlight=False)
         console.print(f"[dim]{_t('web_stop_hint')}[/]")
         if open_browser:

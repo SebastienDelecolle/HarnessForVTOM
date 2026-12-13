@@ -1,0 +1,30 @@
+# Harness for VTOM: hfv web as a systemd service (SPEC §10.13).
+# Installed by deploy/install-service.sh. Settings: /etc/harness-for-vtom/hfv.env.
+[Unit]
+Description=Harness for VTOM (web interface)
+Documentation=https://github.com/SebastienDelecolle/HarnessForVTOM
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=hfv
+Group=hfv
+WorkingDirectory=/var/lib/harness-for-vtom
+Environment=HOME=/var/lib/harness-for-vtom
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=/etc/harness-for-vtom/hfv.env
+ExecStart=/opt/harness-for-vtom/bin/hfv web --no-browser --config /var/lib/harness-for-vtom/config.yaml
+Restart=on-failure
+RestartSec=5
+# Ctrl+C equivalent: hfv closes the session and the MCP connections.
+KillSignal=SIGINT
+TimeoutStopSec=20
+SuccessExitStatus=130
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
