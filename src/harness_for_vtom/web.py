@@ -722,6 +722,7 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
                 "config": config.model_dump(mode="json") if config else None,
                 "error": state.setup_error,
                 "keyring": secret_store.available(),
+                "secret_backend": secret_store.backend(),
                 "secrets": secret_status(config.required_env_vars() if config else []),
                 "template": TEMPLATE.model_dump(mode="json"),
                 "presets": presets(),

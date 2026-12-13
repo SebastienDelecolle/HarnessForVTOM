@@ -13,6 +13,8 @@ Group=hfv
 WorkingDirectory=/var/lib/harness-for-vtom
 Environment=HOME=/var/lib/harness-for-vtom
 Environment=PYTHONUNBUFFERED=1
+# Secrets saved from the Settings page (no system keyring in a service).
+Environment=HFV_SECRETS_FILE=/var/lib/harness-for-vtom/secrets.env
 EnvironmentFile=/etc/harness-for-vtom/hfv.env
 ExecStart=/opt/harness-for-vtom/bin/hfv web --no-browser --config /var/lib/harness-for-vtom/config.yaml
 Restart=on-failure

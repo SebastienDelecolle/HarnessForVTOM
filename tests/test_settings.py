@@ -282,3 +282,41 @@ async def test_widget_build_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyP
     records = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
     build = [r for r in records if r["event"] == "widget_build"]
     assert build and build[0]["widget"] == "job_status" and build[0]["server_id"] == "cm"
+
+
+def test_secret_file_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = tmp_path / "state" / "secrets.env"
+    monkeypatch.setenv(secret_store.FILE_ENV, str(path))
+    monkeypatch.delenv("HFV_TEST_KEY", raising=False)
+    assert secret_store.backend() == "file" and secret_store.available()
+    assert secret_store.source("HFV_TEST_KEY") is None
+    secret_store.set_secret("HFV_TEST_KEY", SECRET + "=x")
+    secret_store.set_secret("HFV_OTHER", "other")
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert f"HFV_TEST_KEY={SECRET}=x" in path.read_text(encoding="utf-8")
+    assert secret_store.get("HFV_TEST_KEY") == SECRET + "=x"
+    assert secret_store.source("HFV_TEST_KEY") == "file"
+    assert os.environ["HFV_TEST_KEY"] == SECRET + "=x"
+    os.environ.pop("HFV_TEST_KEY")
+    secret_store.load_into_environ(["HFV_TEST_KEY"])
+    assert os.environ["HFV_TEST_KEY"] == SECRET + "=x"
+    secret_store.set_secret("HFV_TEST_KEY", "")
+    assert secret_store.source("HFV_TEST_KEY") is None
+    assert secret_store.get("HFV_OTHER") == "other"
+    with pytest.raises(RuntimeError):
+        secret_store.set_secret("HFV_TEST_KEY", "two\nlines")
+    os.environ.pop("HFV_OTHER", None)
+
+
+async def test_secret_endpoint_file_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(secret_store.FILE_ENV, str(tmp_path / "secrets.env"))
+    monkeypatch.delenv("HFV_TEST_KEY", raising=False)
+    state = _state(tmp_path, "read_only")
+    _with_file(state, tmp_path)
+    async with _client(state) as client:
+        data = (await client.get("/api/settings")).json()
+        assert data["keyring"] is True and data["secret_backend"] == "file"
+        r = await client.post("/api/secret", json={"name": "HFV_TEST_KEY", "value": SECRET})
+        assert r.json() == {"ok": True, "source": "file"}
+        assert SECRET not in r.text
+    os.environ.pop("HFV_TEST_KEY", None)

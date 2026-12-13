@@ -13,7 +13,8 @@
 # Files:
 #   /opt/harness-for-vtom/            hfv, its Python and its packages
 #   /etc/harness-for-vtom/hfv.env     network settings, access token, secrets (root:hfv 640)
-#   /var/lib/harness-for-vtom/        configuration (config.yaml), audit log, trends
+#   /var/lib/harness-for-vtom/        configuration (config.yaml), secrets saved from the
+#                                     Settings page (secrets.env, 600), audit log, trends
 #   /etc/systemd/system/harness-for-vtom.service
 set -euo pipefail
 
@@ -70,7 +71,8 @@ HFV_WEB_PORT=$PORT
 HFV_WEB_ALLOWED_HOSTS=$(IFS=,; echo "${HOSTS[*]}")
 # Fixed access token: open http://HOST:PORT/?token=<value>
 HFV_WEB_TOKEN=$TOKEN
-# Secrets named in config.yaml (*_env fields). No system keyring in a service.
+# Secrets named in config.yaml (*_env fields): set them in the Settings page
+# (stored in $STATE/secrets.env), or here. A value set here takes precedence.
 #HFV_LLM_API_KEY=
 #HFV_VTOM_TOKEN=
 ENV
@@ -91,4 +93,5 @@ fi
 set -a; . "$ETC/hfv.env"; set +a
 echo
 echo "Page: http://${HFV_WEB_ALLOWED_HOSTS%%,*}:${HFV_WEB_PORT}/?token=${HFV_WEB_TOKEN}"
-echo "Configuration: $STATE/config.yaml (or the Settings page). Secrets: $ETC/hfv.env"
+echo "Configuration and secrets: the Settings page ($STATE/config.yaml, $STATE/secrets.env)."
+echo "Network settings and access token: $ETC/hfv.env"

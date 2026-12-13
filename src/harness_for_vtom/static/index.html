@@ -1600,6 +1600,7 @@ function btn(label, onclick, cls) {
 function secretTag(name) {
   const src = S.secrets[name];
   if (src === "keyring") return el("span", "tag ok", L.set_secret_keyring);
+  if (src === "file") return el("span", "tag ok", L.set_secret_file);
   if (src === "env") return el("span", "tag info", L.set_secret_env);
   return el("span", "tag bad", L.set_secret_missing);
 }
@@ -1646,7 +1647,10 @@ function testRow(parent, label, run) {
   row.append(b, res);
   parent.appendChild(row);
 }
-function keyringHint(c) { c.appendChild(el("p", "hint", S.keyring ? L.set_secret_help : L.set_no_keyring)); }
+function keyringHint(c) {
+  const hint = S.secret_backend === "file" ? L.set_secret_file_help : S.keyring ? L.set_secret_help : L.set_no_keyring;
+  c.appendChild(el("p", "hint", hint));
+}
 
 function tabLLM(c) {
   const llm = cfg.llm;
