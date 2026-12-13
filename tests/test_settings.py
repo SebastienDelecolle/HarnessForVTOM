@@ -285,8 +285,8 @@ async def test_widget_build_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyP
         "Pourquoi le moteur de l'environnement {env} est-il en état {status} ?"
     )
     assert presets[1]["detail"]["ask_bad"] == "Pourquoi l'agent {agent} est-il en état {status} ?"
-    assert presets[2]["detail"]["ask_bad"] is None  # errors per status: all rows are errors
-    assert [p["detail"]["on_off"] for p in presets[:3]] == [True, True, False]
+    assert [p["detail"]["on_off"] for p in presets[:2]] == [True, True]
+    assert presets[2]["id"] == "jobs_error" and presets[2]["detail"] is None
     records = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
     build = [r for r in records if r["event"] == "widget_build"]
     assert build and build[0]["widget"] == "job_status" and build[0]["server_id"] == "cm"

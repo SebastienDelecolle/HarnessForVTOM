@@ -22,11 +22,10 @@ The project uses [Semantic Versioning](https://semver.org/).
 - Row questions: `ask_bad` (widget and detail) is the question for a row whose status is abnormal (red); `ask` stays the question for the other rows. Engines: « Pourquoi le moteur de l'environnement {env} est-il en état {status} ? » when stopped, « Depuis quand le moteur de l'environnement {env} est-il allumé ? » when running.
 - `on_off` (widget and detail): the status shows as « Démarré » / « Stop » (« Started » / « Stopped » in English), the raw status in the tooltip. Engines and agents use it.
 - Agents: « Pourquoi l'agent {agent} est-il en état {status} ? » when abnormal, « Depuis quand l'agent {agent} est-il allumé ? » otherwise (the host is no longer in the question).
-- Errors per status: a click on a job of the detail asks « Pourquoi le job {job} de l'application {app} en {env} est-il en erreur ? », like jobs in error.
 - Status colours: every abnormal status is red (stopped, off, down, unknown, unreachable, lost, timeout, not running... besides error, failed, aborted, KO), in the page and for the alerts.
 - Engines ON: starter code that reads the `engineStatus` of each environment (VTOM has one engine per environment). The detail lists the environments, not the agents, and a click asks for the engine of the environment. The agent detail takes the host from `ip` or `physicalName`.
 - Web page: the browser keeps the access token for the page address, so a bookmark or a new tab without `?token=` no longer fails with "invalid token". A token in the URL replaces the kept one.
-- The dashboard shows problems only: the recommended widget for running jobs (`jobs_running`) is removed, and the jobs per status widget becomes errors per status: it counts and lists only the problem statuses (error, failed, aborted, KO).
+- The dashboard shows problems only: the recommended widget for running jobs (`jobs_running`) is removed, and so is the jobs per status widget: jobs in error already lists the jobs in a problem status.
 - French interface: the handover button and note are named « Bilan de poste » (was « Relève »).
 
 ### Fixed

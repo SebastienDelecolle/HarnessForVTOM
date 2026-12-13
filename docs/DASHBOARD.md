@@ -21,7 +21,7 @@ Colours: abnormal status names show in red (`error`, `ko`, `fail`, `abort`, `sto
 
 In `hfv web`, open **Settings > Dashboard**, then click **Add the recommended widgets**.
 
-1. The harness adds the missing widgets: engines ON, agents OK, errors per status, jobs in error. The dashboard shows problems only.
+1. The harness adds the missing widgets: engines ON, agents OK, jobs in error. The dashboard shows problems only.
 2. For each widget, the harness tests its starter code (operations `monitoring_getDomainJobsStatus`, `monitoring_getAgentsStatus`...). If the test fails, or if the widget has no starter code (engines ON), the assistant searches the VTOM API (`vtom_search`, `vtom_schema`) and writes the query.
 3. The harness runs the query once and checks the result. On an error, the assistant fixes the query (3 attempts at most).
 4. Read the code of each widget. Each widget shows a preview of its result.
@@ -97,9 +97,9 @@ hfv handover --hours 8 -o handover.md
 
 ## Detail on click
 
-A click on **Engines ON**, **Agents OK** or **Jobs per status** opens the list of the objects behind the numbers.
+A click on **Engines ON**, **Agents OK** or a `counters` widget opens the list of the objects behind the numbers.
 
-- **Jobs per status**: click a status in the legend, or a bar segment, to see only the jobs with this status.
+- `counters` widget (example below, a custom jobs per status widget): click a status in the legend, or a bar segment, to see only the jobs with this status.
 - Type in **Filter** to search the list.
 - Click a row to put a question about this object in the chat.
 
@@ -179,5 +179,5 @@ The operation names above (`listEngines`, `listJobs`) are **examples**. Use the 
    ```
 6. Fix each widget marked `error`, then start `hfv web`.
 
-Suggested widgets: engines ON / total (`ratio`), agents OK / total (`ratio`), errors per status (`counters`),
+Suggested widgets: engines ON / total (`ratio`), agents OK / total (`ratio`),
 jobs in error (`table` with `ask`).

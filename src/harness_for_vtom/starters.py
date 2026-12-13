@@ -56,19 +56,6 @@ const on = engines.filter((e) => {_ENGINE_ON}.test(e.status));
 return {{value: on.length, total: engines.length}};
 """,
     "engines.detail": _HELPERS + _ENGINES + "return engines;\n",
-    "job_status": _HELPERS
-    + _JOBS
-    + f"""\
-const out = {{}};
-for (const j of jobs) {{
-  const s = job(j).status;
-  if ({_PROBLEM}.test(s)) out[s] = (out[s] || 0) + 1;
-}}
-return out;
-""",
-    "job_status.detail": _HELPERS
-    + _JOBS
-    + f"return jobs.map(job).filter((j) => {_PROBLEM}.test(j.status));\n",
     "jobs_error": _HELPERS
     + _JOBS
     + f"""\

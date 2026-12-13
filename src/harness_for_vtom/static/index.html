@@ -845,8 +845,8 @@ function jobList(w, rows, columns) {
 // onOff: the status shows as Started / Stopped (interface language), the raw one in the tooltip.
 function onOffLabel(value) {
   const lvl = level(value);
-  if (lvl === "lvl-bad") return L.status_stopped;
-  if (lvl === "lvl-run" || lvl === "lvl-ok") return L.status_started;
+  if (lvl === "lvl-bad") return L.dash_status_stopped;
+  if (lvl === "lvl-run" || lvl === "lvl-ok") return L.dash_status_started;
   return value;
 }
 function table(columns, rows, ask, askBad, onOff) {
