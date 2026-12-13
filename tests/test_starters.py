@@ -30,9 +30,14 @@ const vtom = {
     {environment: "PROD", application: "HR", name: "EXPORT", status: "Finished"},
     {environment: "TEST", application: "HR", name: "EXPORT_TEST", status: "Finished"},
   ]; },
+  domain_getEnvironments: async () => [{name: "PROD"}, {name: "TEST"}],
+  monitoring_getEnvironmentStatus: async (a) => {
+    if (a.environment === "TEST") throw new Error("engine unreachable");
+    return {name: a.environment, engineStatus: "Running"};
+  },
   monitoring_getAgentsStatus: async () => ({items: [
     {name: "localhost", host: "srv1", status: "Running", version: "7.0"},
-    {name: "agent2", host: "srv2", status: "Stopped"},
+    {name: "agent2", physicalName: "srv2", status: "Stopped"},
   ]}),
   monitoring_getJobLastLog: async (a) => {
     calls.push(["log", a]);
@@ -68,7 +73,7 @@ def test_starters_only_read() -> None:
     for key, code in STARTERS.items():
         assert check_code(code) is None, key
         assert "return" in code, key
-    assert starter("engines") == "" and starter("nope") == ""
+    assert starter("engines") != "" and starter("nope") == ""
 
 
 pytestmark_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
@@ -89,6 +94,10 @@ def test_widget_starters(tmp_path: Path) -> None:
         {"env": "PROD", "app": "NIGHTLY", "job": "BACKUP_DB", "status": "Error",
          "since": "2026-12-12T02:10:00"}
     ]  # fmt: skip
+    engines, _ = run(STARTERS["engines"])
+    assert shape(_w("ratio"), engines) == {"value": 1, "total": 2}
+    detail_e, _ = run(STARTERS["engines.detail"])
+    assert detail_e == [{"env": "PROD", "status": "Running"}, {"env": "TEST", "status": "Unknown"}]
     agents, _ = run(STARTERS["agents"])
     assert shape(_w("ratio"), agents) == {"value": 1, "total": 2}
     detail, _ = run(STARTERS["agents.detail"])

@@ -156,14 +156,14 @@ async def test_build_detail() -> None:
         ) -> tuple[bool, str]:
             if name == "vtom_execute":
                 self.calls.append((name, arguments))
-                return False, '[{"env": "PROD", "engine": "e1", "status": "ON"}]'
+                return False, '[{"env": "PROD", "status": "Running"}]'
             return await super().call_tool(name, arguments, server_id=server_id)
 
     item = widget_builder.preset("engines")
     assert item is not None and item.detail_goal
-    widget = widget_builder.preset_widget(item, "Moteurs ON", None, "État de {engine} ?")
-    assert widget.detail is not None and widget.detail.ask == "État de {engine} ?"
-    assert widget.detail.columns == ["env", "engine", "status", "host"]
+    widget = widget_builder.preset_widget(item, "Moteurs ON", None, "Moteur de {env} ?")
+    assert widget.detail is not None and widget.detail.ask == "Moteur de {env} ?"
+    assert widget.detail.columns == ["env", "status"]
     llm = ScriptedLLM(_code("return await vtom.listEngines();"))
     result = await widget_builder.build_detail(_builder(llm, DetailMCP()), widget)
     assert result.ok and result.preview is not None and result.preview["kind"] == "table"

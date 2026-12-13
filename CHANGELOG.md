@@ -19,6 +19,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- Engines ON: starter code that reads the `engineStatus` of each environment (VTOM has one engine per environment). The detail lists the environments, not the agents, and a click asks for the engine of the environment. The agent detail takes the host from `ip` or `physicalName`.
 - Web page: the browser keeps the access token for the page address, so a bookmark or a new tab without `?token=` no longer fails with "invalid token". A token in the URL replaces the kept one.
 - The dashboard shows problems only: the recommended widget for running jobs (`jobs_running`) is removed, and the jobs per status widget becomes errors per status: it counts and lists only the problem statuses (error, failed, aborted, KO).
 - French interface: the handover button and note are named « Bilan de poste » (was « Relève »).

@@ -89,11 +89,12 @@ PRESETS: tuple[Preset, ...] = (
     Preset(
         "engines",
         "ratio",
-        "VTOM engines (one scheduler engine per environment): value = engines that are "
-        "started (ON / running), total = all engines.",
-        detail_goal="All VTOM engines. One row per engine with the keys env (environment), "
-        "engine (name), status, host (if the API gives it).",
-        detail_columns=("env", "engine", "status", "host"),
+        "VTOM engines: one scheduler engine per environment, its status is the "
+        "engineStatus of monitoring_getEnvironmentStatus. value = engines that are started "
+        "(ON / running), total = all environments. Agents are not engines.",
+        detail_goal="One row per environment with the keys env (environment name) and "
+        "status (engineStatus of the environment). Agents are not engines.",
+        detail_columns=("env", "status"),
         alert=True,
     ),
     Preset(

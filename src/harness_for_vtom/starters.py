@@ -5,8 +5,8 @@ monitoring_* operations of the VTOM API). It only reads. The field names of the
 results can differ between versions, so the code accepts several names.
 
 The settings page puts this code in an empty widget and tests it. If the test fails,
-the assistant writes the query instead. The engine widget has no starter code: its
-operation is not known yet."""
+the assistant writes the query instead. VTOM has one engine per environment: the
+engine widgets read the engineStatus of each environment."""
 
 from __future__ import annotations
 
@@ -32,9 +32,30 @@ _SINCE = 'pick(j, "lastEnd", "endDate", "end", "lastRunEnd", "beginDate", "date"
 # Job statuses that are problems: the dashboard shows problems only.
 _PROBLEM = r"/err|fail|abort|ko/i"
 
+_ENGINE_ON = r"/^(on|up|run|running|start|started|active|ok)/i"
+
+# One engine per environment: its status is engineStatus.
+_ENGINES = """\
+const envs = list(await vtom.domain_getEnvironments({}))
+  .map((e) => String(typeof e === "string" ? e : pick(e, "name", "environment")))
+  .filter((n) => n);
+const engines = await Promise.all(envs.map(async (env) => {
+  let s = {};
+  try { s = await vtom.monitoring_getEnvironmentStatus({environment: env}); } catch (e) { s = {}; }
+  return {env, status: String(pick(s, "engineStatus", "status", "state") || "Unknown")};
+}));
+"""
+
 _AGENT_OK = r"/^(ok|up|on|running|started|connected|active|available|alive)/i"
 
 STARTERS: dict[str, str] = {
+    "engines": _HELPERS
+    + _ENGINES
+    + f"""\
+const on = engines.filter((e) => {_ENGINE_ON}.test(e.status));
+return {{value: on.length, total: engines.length}};
+""",
+    "engines.detail": _HELPERS + _ENGINES + "return engines;\n",
     "job_status": _HELPERS
     + _JOBS
     + f"""\
@@ -66,7 +87,7 @@ return {{value: ok.length, total: agents.length}};
 const agents = list(await vtom.monitoring_getAgentsStatus({}));
 return agents.map((a) => ({
   agent: String(pick(a, "name", "agent", "agentName")),
-  host: String(pick(a, "host", "hostname", "address")),
+  host: String(pick(a, "host", "hostname", "address", "ip", "physicalName")),
   status: String(pick(a, "status", "state")),
   version: String(pick(a, "version")),
 }));
