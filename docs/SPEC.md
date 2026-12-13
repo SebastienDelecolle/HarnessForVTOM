@@ -512,7 +512,7 @@ Global options: `--config PATH`, `--force`, `--no-color`, `--verbose`.
 `hfv web [--server ID] [--port 8765] [--no-browser]` starts a web page for the same agent.
 
 - By default the server listens on **127.0.0.1** only. Other computers cannot connect. Service mode (§10.13) opens it to the network.
-- At each start, the harness creates a random **token** and opens `http://127.0.0.1:PORT/?token=...`. The page keeps the token in the browser tab only.
+- At each start, the harness creates a random **token** and opens `http://127.0.0.1:PORT/?token=...`. The page keeps the token in the browser for this address (`localStorage`), so a bookmark or a new tab without `?token=` works. A token in the URL replaces the kept one.
 - Every request to `/events` and `/api/*` must carry the token. The `Host` header must be `127.0.0.1:PORT` or `localhost:PORT`, and an `Origin` header, if present, must match. Other requests get **403**.
 - One user and one conversation. A page reload shows the conversation again.
 - Events go to the page with Server-Sent Events. Actions use `POST` with JSON.

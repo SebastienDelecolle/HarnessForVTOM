@@ -576,10 +576,12 @@
 
 <script>
 "use strict";
-// The token comes in the URL once, then stays in this tab only (sessionStorage).
+// The token comes in the URL once, then the browser keeps it for this address
+// (localStorage), so a bookmark or a new tab without ?token= still works.
+// A token in the URL always replaces the kept one.
 const urlToken = new URLSearchParams(location.search).get("token");
-if (urlToken) sessionStorage.setItem("hfv-token", urlToken);
-const token = sessionStorage.getItem("hfv-token") || "";
+if (urlToken) localStorage.setItem("hfv-token", urlToken);
+const token = localStorage.getItem("hfv-token") || "";
 history.replaceState(null, "", location.pathname);  // keep the token out of the address bar
 const $ = (id) => document.getElementById(id);
 const log = $("log"), scroll = $("scroll"), input = $("input");
