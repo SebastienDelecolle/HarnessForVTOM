@@ -14,7 +14,7 @@ The dashboard of the active server refreshes every `dashboard.refresh_s` seconds
 | `counters` | `{"OK": 412, "ERROR": 3}` or `[{"status": "OK", "count": 412}]` | Jobs per status |
 | `table` | `[{"job": "BACKUP_DB", "status": "ERROR"}, ...]` | Jobs in error |
 
-Colours: status names that contain `error`, `ko`, `fail` show in red; `running`, `en cours` in blue;
+Colours: abnormal status names show in red (`error`, `ko`, `fail`, `abort`, `stop`, `off`, `down`, `unknown`, `unreachable`, `lost`, `timeout`, `not running`...); `running`, `en cours` in blue;
 `waiting`, `hold`, `suspendu` in orange; `ok`, `terminé`, `on` in green.
 
 ## Recommended widgets

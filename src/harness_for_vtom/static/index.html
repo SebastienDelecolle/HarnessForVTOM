@@ -743,7 +743,8 @@ function renderApproval(ev) {
 // -- dashboard ------------------------------------------------------------------------
 function level(label) {
   const t = String(label).toLowerCase();
-  if (/(err|ko|fail|abort|échec|echec|\boff\b|down|crash)/.test(t)) return "lvl-bad";
+  // Anything abnormal is red: tested first, so "not running" or "stopped" never looks normal.
+  if (/(err|ko|fail|abort|échec|echec|\boff\b|down|crash|stop|arr[eê]t|kill|unknown|inconnu|unreach|injoignable|lost|perdu|disconnect|déconnect|deconnect|refus|denied|timeout|not.?run|missing|absent|invalid)/.test(t)) return "lvl-bad";
   if (/(run|cours|exec|start)/.test(t)) return "lvl-run";
   if (/(hold|susp|pause|bloq)/.test(t)) return "lvl-hold";
   if (/(wait|attente|warn|pending)/.test(t)) return "lvl-warn";

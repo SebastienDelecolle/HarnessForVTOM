@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from harness_for_vtom.alerts import compare, row_key
+from harness_for_vtom.alerts import BAD_LABEL, compare, row_key
 from harness_for_vtom.config import WidgetConfig
 from harness_for_vtom.i18n import Messages
 
@@ -67,3 +67,10 @@ def test_ratio_and_counters() -> None:
         "Jobs en erreur : En erreur 3 (avant 2)",
         "Jobs en erreur : Abort 1 (avant 0)",
     ]
+
+
+def test_bad_labels() -> None:
+    bad = ["Stopped", "Error", "resolvError", "OFF", "Unknown", "Not running", "Arrêté", "Timeout"]
+    good = ["Running", "Finished", "Waiting", "OK", "ON", "Started", "Terminé"]
+    assert all(BAD_LABEL.search(s) for s in bad)
+    assert not any(BAD_LABEL.search(s) for s in good)

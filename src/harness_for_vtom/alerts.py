@@ -23,7 +23,13 @@ TIME_COLUMN = re.compile(
     r"^(since|start|started|end|date|time|heure|début|debut|depuis|last|updated|duration)",
     re.IGNORECASE,
 )
-BAD_LABEL = re.compile(r"err|ko|fail|abort|échec|echec|crash|down", re.IGNORECASE)
+BAD_LABEL = re.compile(
+    r"err|ko|fail|abort|échec|echec|\boff\b|down|crash|stop|arr[eê]t|kill|unknown|inconnu"
+    r"|unreach|injoignable|lost|perdu|disconnect|déconnect|deconnect|refus|denied|timeout"
+    r"|not.?run|missing|absent|invalid",
+    re.IGNORECASE,
+)
+"""Abnormal status labels, shown in red in the page (same list as level() in index.html)."""
 MAX_LISTED = 3
 """Objects named in the alert text. The others are counted."""
 
