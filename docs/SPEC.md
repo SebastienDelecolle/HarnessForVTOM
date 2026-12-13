@@ -560,7 +560,7 @@ The **Settings** button opens a panel that edits the whole configuration file.
 
 ### 10.7 Recommended widgets
 
-The harness has four ready-made widgets: engines ON (`ratio`), agents OK (`ratio`), jobs per status (`counters`), jobs in error (`table` with `ask`). The dashboard shows problems only: no widget for running jobs. The query of a widget depends on the VTOM API of the server, so the LLM writes it.
+The harness has four ready-made widgets: engines ON (`ratio`), agents OK (`ratio`), errors per status (`counters`, id `job_status`), jobs in error (`table` with `ask`). The dashboard shows problems only: no widget for running jobs, and errors per status counts only the problem statuses (error, failed, aborted, KO). The query of a widget depends on the VTOM API of the server, so the LLM writes it.
 
 - **Add the recommended widgets** adds the missing ones to a server, then writes the query of each widget that has an empty `code`, and the `detail` query of engines, agents and jobs per status. **Write with the assistant** does it for one widget, also a custom one (the LLM uses its title and columns).
 - Starter code first (`starters.py`): for agents OK, jobs per status (with their detail queries), jobs in error, and the three job queries (§10.11), the harness has code that uses the `domain_*` and `monitoring_*` operations of the VTOM API in Code Mode (`monitoring_getDomainJobsStatus`, `monitoring_getAgentsStatus`, `monitoring_getJobLastLog`, `monitoring_getJobLogs`). It accepts several field names. The page puts this code in each empty query and tests it; the LLM writes the query only when the test fails. Engines ON has no starter code.

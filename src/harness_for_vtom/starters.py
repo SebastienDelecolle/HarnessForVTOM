@@ -29,22 +29,30 @@ const job = (j) => ({
 _JOBS = "const jobs = list(await vtom.monitoring_getDomainJobsStatus({}));\n"
 _SINCE = 'pick(j, "lastEnd", "endDate", "end", "lastRunEnd", "beginDate", "date")'
 
+# Job statuses that are problems: the dashboard shows problems only.
+_PROBLEM = r"/err|fail|abort|ko/i"
+
 _AGENT_OK = r"/^(ok|up|on|running|started|connected|active|available|alive)/i"
 
 STARTERS: dict[str, str] = {
     "job_status": _HELPERS
     + _JOBS
-    + """\
-const out = {};
-for (const j of jobs) { const s = job(j).status; out[s] = (out[s] || 0) + 1; }
+    + f"""\
+const out = {{}};
+for (const j of jobs) {{
+  const s = job(j).status;
+  if ({_PROBLEM}.test(s)) out[s] = (out[s] || 0) + 1;
+}}
 return out;
 """,
-    "job_status.detail": _HELPERS + _JOBS + "return jobs.map(job);\n",
+    "job_status.detail": _HELPERS
+    + _JOBS
+    + f"return jobs.map(job).filter((j) => {_PROBLEM}.test(j.status));\n",
     "jobs_error": _HELPERS
     + _JOBS
     + f"""\
 return jobs
-  .filter((j) => /err|fail|abort|ko/i.test(job(j).status))
+  .filter((j) => {_PROBLEM}.test(job(j).status))
   .map((j) => ({{...job(j), since: String({_SINCE})}}));
 """,
     "agents": _HELPERS

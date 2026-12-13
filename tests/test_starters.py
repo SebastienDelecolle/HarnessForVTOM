@@ -81,9 +81,9 @@ def _w(kind: str, **kw: Any) -> WidgetConfig:
 @pytestmark_node
 def test_widget_starters(tmp_path: Path) -> None:
     value, _ = run(STARTERS["job_status"])
-    assert shape(_w("counters"), value) == [["Error", 1], ["Running", 1], ["Finished", 2]]
+    assert shape(_w("counters"), value) == [["Error", 1]]  # problems only
     rows, _ = run(STARTERS["job_status.detail"])
-    assert rows[0] == {"env": "PROD", "app": "NIGHTLY", "job": "BACKUP_DB", "status": "Error"}
+    assert rows == [{"env": "PROD", "app": "NIGHTLY", "job": "BACKUP_DB", "status": "Error"}]
     errors, _ = run(STARTERS["jobs_error"])
     assert errors == [
         {"env": "PROD", "app": "NIGHTLY", "job": "BACKUP_DB", "status": "Error",

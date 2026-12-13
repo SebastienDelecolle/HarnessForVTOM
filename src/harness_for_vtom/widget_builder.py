@@ -109,9 +109,11 @@ PRESETS: tuple[Preset, ...] = (
     Preset(
         "job_status",
         "counters",
-        "Jobs per current status, over all environments and applications. Keys are the "
-        "status names as VTOM gives them, values are the numbers of jobs.",
-        detail_goal="All jobs, over all environments and applications. One row per job "
+        "Jobs in a problem status (error, failed, aborted, KO), over all environments "
+        "and applications. Keys are the status names as VTOM gives them, values are the "
+        "numbers of jobs. Do not count the other statuses (running, waiting, finished...).",
+        detail_goal="The jobs in a problem status (error, failed, aborted, KO), over all "
+        "environments and applications. One row per job "
         "with the keys env (environment), app (application), job (job name), status "
         "(exactly the same status names as the widget that counts jobs per status).",
         detail_columns=("env", "app", "job", "status"),

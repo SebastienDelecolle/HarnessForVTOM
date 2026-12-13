@@ -19,7 +19,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- The dashboard shows problems only: the recommended widget for running jobs (`jobs_running`) is removed.
+- The dashboard shows problems only: the recommended widget for running jobs (`jobs_running`) is removed, and the jobs per status widget becomes errors per status: it counts and lists only the problem statuses (error, failed, aborted, KO).
 - French interface: the handover button and note are named « Bilan de poste » (was « Relève »).
 
 ### Fixed
