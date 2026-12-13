@@ -300,7 +300,8 @@ def test_secret_file_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     assert secret_store.source("HFV_TEST_KEY") is None
     secret_store.set_secret("HFV_TEST_KEY", SECRET + "=x")
     secret_store.set_secret("HFV_OTHER", "other")
-    assert path.stat().st_mode & 0o777 == 0o600
+    if os.name != "nt":  # Windows has no Unix file modes
+        assert path.stat().st_mode & 0o777 == 0o600
     assert f"HFV_TEST_KEY={SECRET}=x" in path.read_text(encoding="utf-8")
     assert secret_store.get("HFV_TEST_KEY") == SECRET + "=x"
     assert secret_store.source("HFV_TEST_KEY") == "file"
