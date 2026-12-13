@@ -119,7 +119,10 @@ The list comes from the `detail` query of the widget:
           columns: [env, app, job, status]
           filter_key: status          # compared to the clicked label: use the same status names
           ask: "Donne-moi le détail du job {job} de l'application {app} en {env}."
+          ask_bad: "Pourquoi le job {job} de l'application {app} en {env} est-il en état {status} ?"
 ```
+
+`ask_bad` (optional) is the question for a row whose status is abnormal (shown in red); the other rows use `ask`.
 
 **Write with the assistant** writes the widget query, then the detail query. Without a detail query, a click asks the assistant.
 

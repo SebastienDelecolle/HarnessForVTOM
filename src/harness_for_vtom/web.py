@@ -770,6 +770,12 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
             return JSONResponse({"error": str(exc)}, status_code=409)
         return JSONResponse({"ok": True, "source": secret_store.source(name)})
 
+    def detail_ask_bad(preset_id: str) -> str | None:
+        try:
+            return state.messages("preset_detail_ask_bad_" + preset_id)
+        except KeyError:  # no special question for this preset
+            return None
+
     def presets() -> list[dict[str, Any]]:
         out = []
         for item in widget_builder.PRESETS:
@@ -778,6 +784,7 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
                 state.messages("preset_" + item.id),
                 state.messages("preset_ask") if item.ask else None,
                 state.messages("preset_detail_ask_" + item.id) if item.detail_goal else None,
+                detail_ask_bad(item.id) if item.detail_goal else None,
             )
             out.append(widget.model_dump(mode="json"))
         return out

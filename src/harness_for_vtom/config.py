@@ -50,6 +50,8 @@ class WidgetDetail(_Strict):
     """counters: key of the rows compared to the clicked label."""
     ask: str | None = None
     """Question put in the chat on a row click. {key} is replaced by the row value."""
+    ask_bad: str | None = None
+    """Question for a row whose status is abnormal (red). Empty: `ask` is used."""
     max_rows: int = Field(default=500, ge=1, le=2000)
 
 
@@ -79,6 +81,8 @@ class WidgetConfig(_Strict):
     """table: keys to show. Empty: keys of the first row."""
     ask: str | None = None
     """table: question put in the chat on a row click. {key} is replaced by the row value."""
+    ask_bad: str | None = None
+    """Question for a row whose status is abnormal (red). Empty: `ask` is used."""
     max_rows: int = Field(default=50, ge=1, le=500)
     detail: WidgetDetail | None = None
     """ratio and counters: list of the objects, shown on a click."""

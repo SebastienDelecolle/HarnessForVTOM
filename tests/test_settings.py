@@ -279,6 +279,12 @@ async def test_widget_build_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert data["ok"] is False and data["attempts"] == 3 and "BACKUP_DB" in data["error"]
     assert [p["id"] for p in presets][:2] == ["engines", "agents"]
     assert presets[0]["title"] == "Moteurs ON"
+    detail = presets[0]["detail"]
+    assert detail["ask"] == "Depuis quand le moteur de l'environnement {env} est-il allumé ?"
+    assert detail["ask_bad"] == (
+        "Pourquoi le moteur de l'environnement {env} est-il en état {status} ?"
+    )
+    assert presets[1]["detail"]["ask_bad"] is None  # agents: one question for all rows
     records = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
     build = [r for r in records if r["event"] == "widget_build"]
     assert build and build[0]["widget"] == "job_status" and build[0]["server_id"] == "cm"

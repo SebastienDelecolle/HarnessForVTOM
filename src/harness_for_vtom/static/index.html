@@ -842,7 +842,7 @@ function jobList(w, rows, columns) {
   }
   return list;
 }
-function table(columns, rows, ask) {
+function table(columns, rows, ask, askBad) {
   const box = el("div", "tbl"), t = el("table"), thead = el("thead"), head = el("tr");
   for (const col of columns) head.appendChild(el("th", "", col));
   const statusCol = columns.find((c) => STATUS_COLS.test(c));
@@ -868,7 +868,9 @@ function table(columns, rows, ask) {
       td.appendChild(acts);
       tr.appendChild(td);
     }
-    if (ask) clickable(tr, () => { closeSheet(); askChat(fmt(ask, row)); });
+    // An abnormal (red) status takes the askBad question when the widget has one.
+    const q = askBad && statusCol && level(row[statusCol] || "") === "lvl-bad" ? askBad : ask;
+    if (q) clickable(tr, () => { closeSheet(); askChat(fmt(q, row)); });
     tbody.appendChild(tr);
   }
   t.appendChild(tbody); box.appendChild(t);
@@ -1032,7 +1034,7 @@ function widgetPanel(w) {
       c.appendChild(ok);
       return c;
     }
-    c.appendChild(jobs ? jobList(w, rows, columns) : table(columns, rows, w.ask));
+    c.appendChild(jobs ? jobList(w, rows, columns) : table(columns, rows, w.ask, w.ask_bad));
     if (rows.length < total) c.appendChild(el("div", "hint", fmt(L.dash_rows, {shown: rows.length, total})));
     else if (w.ask) c.appendChild(el("div", "hint", L.dash_ask_hint));
   }
@@ -1119,7 +1121,7 @@ function drawSheet() {
     const ok = el("div", "all-clear sheet-pad"); ok.style.padding = "24px 18px";
     ok.appendChild(el("span", "", L.dash_no_rows)); body.appendChild(ok); return;
   }
-  body.appendChild(table(sheetData.columns, rows, sheetData.ask));
+  body.appendChild(table(sheetData.columns, rows, sheetData.ask, sheetData.ask_bad));
 }
 // Open the sheet on a list. load() returns the api() answer of a widget result.
 async function openList(title, label, load) {
@@ -1143,7 +1145,7 @@ async function openList(title, label, load) {
     const e = el("div", "err-text"); e.style.padding = "18px"; e.textContent = r.data.error || r.error;
     body.appendChild(e); return;
   }
-  sheetData = {...r.data.data, ask: r.data.ask};
+  sheetData = {...r.data.data, ask: r.data.ask, ask_bad: r.data.ask_bad};
   sheetRows = sheetData.rows;
   $("sheet-foot").textContent = sheetData.ask ? L.dash_ask_hint : "";
   drawSheet();
@@ -1909,6 +1911,7 @@ function tabDashboard(c) {
         cols.oninput = () => { w.columns = cols.value.split(",").map((x) => x.trim()).filter(Boolean); touch(); };
         field(g, L.set_w_columns, cols);
         field(g, L.set_w_ask, text(w, "ask", {nullable: true}), null, true);
+        field(g, L.set_w_ask_bad, text(w, "ask_bad", {nullable: true}), null, true);
       }
       const al = el("div", "field full"); check(al, w, "alert", L.set_w_alert); g.appendChild(al);
       let detailTa = null;
@@ -1918,7 +1921,7 @@ function tabDashboard(c) {
         det.appendChild(el("small", "", L.set_w_detail_help));
         if (!w.detail) {
           const addD = btn(L.set_w_detail_add, () => {
-            w.detail = {tool: "vtom_execute", arguments: {code: ""}, path: null, columns: [], filter_key: "status", ask: null, max_rows: 500};
+            w.detail = {tool: "vtom_execute", arguments: {code: ""}, path: null, columns: [], filter_key: "status", ask: null, ask_bad: null, max_rows: 500};
             touch(); renderSettings();
           }, "quiet");
           addD.style.alignSelf = "flex-start";
@@ -1935,6 +1938,7 @@ function tabDashboard(c) {
           field(dg, L.set_w_columns, dcols);
           if (w.kind === "counters") field(dg, L.set_w_filter_key, text(d, "filter_key"));
           field(dg, L.set_w_ask, text(d, "ask", {nullable: true}), null, true);
+          field(dg, L.set_w_ask_bad, text(d, "ask_bad", {nullable: true}), null, true);
           const drow = el("div", "row"); drow.style.alignItems = "center";
           const dres = el("span", "result");
           const dtest = btn(L.set_w_detail_test, async () => {

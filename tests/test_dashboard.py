@@ -245,12 +245,16 @@ async def test_detail_query(tmp_path: Path) -> None:
         tool="vtom_execute",
         arguments={"code": "statuses"},
         detail=WidgetDetail(
-            arguments={"code": "all_jobs"}, columns=["job", "status"], ask="{job}?"
+            arguments={"code": "all_jobs"},
+            columns=["job", "status"],
+            ask="{job}?",
+            ask_bad="Why {job}?",
         ),
     )
     assert (await run_widget(mcp, "vtom_prod", widget)).has_detail is True
     result = await run_detail(mcp, "vtom_prod", widget)
     assert result.ok and result.data["total"] == 3 and result.ask == "{job}?"
+    assert result.to_dict()["ask_bad"] == "Why {job}?"
     result = await run_detail(mcp, "vtom_prod", widget, "ERROR")
     assert [r["job"] for r in result.data["rows"]] == ["A", "C"]
     empty = widget.model_copy(update={"detail": WidgetDetail(arguments={"code": ""})})

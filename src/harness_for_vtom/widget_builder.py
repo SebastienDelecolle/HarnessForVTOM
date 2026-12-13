@@ -137,13 +137,20 @@ def preset(preset_id: str) -> Preset | None:
 
 
 def preset_widget(
-    item: Preset, title: str, ask: str | None, detail_ask: str | None = None
+    item: Preset,
+    title: str,
+    ask: str | None,
+    detail_ask: str | None = None,
+    detail_ask_bad: str | None = None,
 ) -> WidgetConfig:
     """A widget for a preset, with empty queries."""
     detail = None
     if item.detail_goal:
         detail = WidgetDetail(
-            arguments={"code": ""}, columns=list(item.detail_columns), ask=detail_ask
+            arguments={"code": ""},
+            columns=list(item.detail_columns),
+            ask=detail_ask,
+            ask_bad=detail_ask_bad,
         )
     return WidgetConfig(
         id=item.id,
