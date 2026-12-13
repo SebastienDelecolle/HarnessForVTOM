@@ -116,6 +116,8 @@ class MCPServerConfig(_Strict):
     mode: Mode = Mode.READ_ONLY
     enabled: bool = True
     dashboard: list[WidgetConfig] = Field(default_factory=list)
+    environments: list[str] = Field(default_factory=list)
+    """Environments watched by the dashboard (SPEC §10.14). Empty: all of them."""
     job_search: JobQuery | None = None
     """Jobs whose name contains $QUERY: rows with env, app, job, status."""
     job_log: JobQuery | None = None

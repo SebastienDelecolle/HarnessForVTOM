@@ -36,9 +36,10 @@ _ENGINE_ON = r"/^(on|up|run|running|start|started|active|ok)/i"
 
 # One engine per environment: its status is engineStatus.
 _ENGINES = """\
+const watch = typeof HFV_ENVS === "undefined" ? [] : HFV_ENVS;
 const envs = list(await vtom.domain_getEnvironments({}))
   .map((e) => String(typeof e === "string" ? e : pick(e, "name", "environment")))
-  .filter((n) => n);
+  .filter((n) => n && (!watch.length || watch.includes(n)));
 const engines = await Promise.all(envs.map(async (env) => {
   let s = {};
   try { s = await vtom.monitoring_getEnvironmentStatus({environment: env}); } catch (e) { s = {}; }
@@ -47,6 +48,14 @@ const engines = await Promise.all(envs.map(async (env) => {
 """
 
 _AGENT_OK = r"/^(ok|up|on|running|started|connected|active|available|alive)/i"
+
+# Names of all the environments, for the environment filter of the dashboard.
+ENVIRONMENTS = """\
+const r = await vtom.domain_getEnvironments({});
+const a = Array.isArray(r) ? r : (r && (r.items || r.data || r.results)) || [];
+return a.map((e) => typeof e === "string" ? e : (e && (e.name || e.environment)) || "")
+  .filter((n) => n).sort();
+"""
 
 STARTERS: dict[str, str] = {
     "engines": _HELPERS

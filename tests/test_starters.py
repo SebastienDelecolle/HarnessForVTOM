@@ -13,7 +13,7 @@ import pytest
 from harness_for_vtom.config import JobQuery, WidgetConfig
 from harness_for_vtom.dashboard import shape
 from harness_for_vtom.job_search import fill, history_widget, search_widget, shape_log
-from harness_for_vtom.starters import STARTERS, starter
+from harness_for_vtom.starters import ENVIRONMENTS, STARTERS, starter
 from harness_for_vtom.widget_builder import check_code
 
 NODE = shutil.which("node")
@@ -92,6 +92,10 @@ def test_widget_starters(tmp_path: Path) -> None:
     ]  # fmt: skip
     engines, _ = run(STARTERS["engines"])
     assert shape(_w("ratio"), engines) == {"value": 1, "total": 2}
+    watched, _ = run('const HFV_ENVS = ["PROD"];\n' + STARTERS["engines"])
+    assert watched == {"value": 1, "total": 1}  # only the watched environment
+    names, _ = run(ENVIRONMENTS)
+    assert names == ["PROD", "TEST"]
     detail_e, _ = run(STARTERS["engines.detail"])
     assert detail_e == [{"env": "PROD", "status": "Running"}, {"env": "TEST", "status": "Unknown"}]
     agents, _ = run(STARTERS["agents"])

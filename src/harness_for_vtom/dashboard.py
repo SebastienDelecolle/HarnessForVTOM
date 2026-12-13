@@ -106,12 +106,52 @@ def _cell(value: Any) -> str:
     return text if len(text) <= TEXT_CELL_CHARS else text[: TEXT_CELL_CHARS - 1] + "…"
 
 
-def parse(widget: WidgetConfig, text: str) -> Any:
+ENV_KEYS = ("env", "environment", "environmentName")
+"""Row keys that hold the environment of a row."""
+WATCH_VAR = "HFV_ENVS"
+"""JavaScript constant put before the code of a vtom_execute query: the watched
+environments, only when a filter is set. Code that counts per environment can use it
+(`typeof HFV_ENVS === "undefined"` means all)."""
+
+
+def watched(mcp: MCPManager, server_id: str) -> list[str]:
+    """Environments watched on a server (SPEC §10.14). Empty: all."""
+    state = getattr(mcp, "servers", {}).get(server_id)
+    return list(state.config.environments) if state is not None else []
+
+
+def scoped(tool: str, arguments: dict[str, Any], environments: list[str]) -> dict[str, Any]:
+    """Arguments of a query with the watched environments before its code."""
+    code = arguments.get("code")
+    if not environments or tool != "vtom_execute" or not isinstance(code, str):
+        return arguments
+    if not code.strip():
+        return arguments
+    return {**arguments, "code": f"const {WATCH_VAR} = {json.dumps(environments)};\n{code}"}
+
+
+def _env_of(row: Any) -> str | None:
+    if isinstance(row, dict):
+        for key in ENV_KEYS:
+            if row.get(key) not in (None, ""):
+                return str(row[key])
+    return None
+
+
+def keep_watched(value: Any, environments: list[str]) -> Any:
+    """Keep the rows of the watched environments. Rows without environment stay."""
+    if not environments or not isinstance(value, list):
+        return value
+    wanted = set(environments)
+    return [r for r in value if _env_of(r) is None or _env_of(r) in wanted]
+
+
+def parse(widget: WidgetConfig, text: str, environments: list[str] | None = None) -> Any:
     try:
         value = json.loads(text)
     except json.JSONDecodeError:
         raise WidgetError(f"the result is not JSON: {text[:120]}") from None
-    return shape(widget, extract(value, widget.path))
+    return shape(widget, keep_watched(extract(value, widget.path), environments or []))
 
 
 WIDGET_TIMEOUT_S = 30.0
@@ -140,9 +180,11 @@ async def run_widget(
     if empty_code(widget):
         result.error = "the code is empty"
         return result
+    environments = watched(mcp, server_id)
+    arguments = scoped(widget.tool, widget.arguments, environments)
     try:
         is_error, text = await asyncio.wait_for(
-            mcp.call_tool(widget.tool, widget.arguments, server_id=server_id), timeout_s
+            mcp.call_tool(widget.tool, arguments, server_id=server_id), timeout_s
         )
     except TimeoutError:
         is_error, text = True, f"no answer after {timeout_s:g} s"
@@ -153,7 +195,7 @@ async def run_widget(
         result.error = text[:300] or "tool error"
         return result
     try:
-        result.data = parse(widget, text)
+        result.data = parse(widget, text, environments)
         result.ok = True
     except WidgetError as exc:
         result.error = str(exc)
@@ -211,9 +253,11 @@ async def run_detail(
         result.error = "the detail code is empty"
         return result
     started = time.monotonic()
+    environments = watched(mcp, server_id)
+    arguments = scoped(table.tool, table.arguments, environments)
     try:
         is_error, text = await asyncio.wait_for(
-            mcp.call_tool(table.tool, table.arguments, server_id=server_id), timeout_s
+            mcp.call_tool(table.tool, arguments, server_id=server_id), timeout_s
         )
     except TimeoutError:
         is_error, text = True, f"no answer after {timeout_s:g} s"
@@ -229,7 +273,7 @@ async def run_detail(
         result.error = f"the result is not JSON: {text[:120]}"
         return result
     try:
-        value = extract(value, table.path)
+        value = keep_watched(extract(value, table.path), environments)
         if label is not None and isinstance(value, list):
             key = widget.detail.filter_key if widget.detail else "status"
             value = [r for r in value if isinstance(r, dict) and str(r.get(key)) == label]

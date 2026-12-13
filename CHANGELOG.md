@@ -7,6 +7,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Watched environments: **Environments** in the dashboard header lists the environments of the server; the ticked ones are saved in `mcp_servers[].environments`. The widgets, alerts and shift report keep only those environments (SPEC §10.14).
 - `Authorization` header: a bare token gets the `Bearer ` scheme. The secret can hold the token alone; a value with a scheme (`Bearer x`, `Basic x`) is sent unchanged.
 - Service mode: secrets (API keys) can be saved from the settings page. `HFV_SECRETS_FILE` replaces the keyring by a file readable by the service account only; the systemd unit sets it.
 - Settings: the model field suggests the LiteLLM models of the main providers that declare tool calling (Anthropic, OpenAI, Mistral, DeepSeek, Gemini, xAI, Groq). Any other model name can still be typed.
@@ -32,6 +33,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- CI on Windows: the test of the secrets file mode runs on Unix only (Windows has no Unix file modes).
 - The check of generated widget code missed write operations with a group prefix (`vtom.domain_createApplication`) or called with brackets. It now refuses them.
 - Handover: the actions list showed every `vtom_execute` call. It now shows the changes (calls to write operations), then the rejected or failed calls, and only the number of successful reads.
 - Analysis answers were shown as one block. The analysis is now a list, and the web chat keeps single line breaks.

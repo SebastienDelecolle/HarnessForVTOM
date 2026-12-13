@@ -271,6 +271,12 @@
     box-shadow: 0 16px 48px rgba(0, 0, 0, .25); display: none; flex-direction: column;
   }
   .alerts-pop.open { display: flex; }
+  #envs.on { color: var(--accent); }
+  .env-pop { right: auto; width: min(340px, calc(100% - 32px)); }
+  .env-pop ul li { grid-template-columns: 1fr; padding: 8px 14px; }
+  .env-pop .check { font-family: var(--mono, monospace); }
+  .env-pop footer { flex-direction: row; align-items: center; }
+  .env-pop .err-text { padding: 14px; }
   .alerts-pop header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
   .alerts-pop header h2 { font: 600 14px/1 var(--font-display); margin: 0; }
   .alerts-pop ul { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
@@ -490,6 +496,10 @@
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
         <input id="jobsearch-q" type="search" autocomplete="off" maxlength="100">
       </form>
+      <button id="envs" class="btn quiet" type="button" aria-haspopup="dialog" aria-expanded="false">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 3.5h12l-4.5 5.2v4.3l-3 1.5V8.7z"/></svg>
+        <span id="envs-label">Environments</span>
+      </button>
       <button id="handover" class="btn quiet" type="button">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 1.5h5.5L12.5 4.5V14.5H4z"/><path d="M6 8h4.5M6 10.5h4.5M6 5.5h2"/></svg>
         <span id="handover-label">Handover</span>
@@ -532,6 +542,21 @@
   <footer>
     <label class="check"><input type="checkbox" id="alerts-notify"><span id="alerts-notify-label"></span></label>
     <span class="hint" id="alerts-note"></span>
+  </footer>
+</div>
+<div class="alerts-pop env-pop" id="env-pop" role="dialog" aria-labelledby="env-title">
+  <header>
+    <h2 id="env-title">Environments</h2>
+    <span class="spacer"></span>
+    <button id="env-all" class="btn quiet" type="button"></button>
+    <button id="env-none" class="btn quiet" type="button"></button>
+  </header>
+  <div class="hint" id="env-help" style="padding: 10px 14px 0"></div>
+  <ul id="env-list"></ul>
+  <footer>
+    <span class="hint" id="env-msg"></span>
+    <span class="spacer"></span>
+    <button id="env-save" class="btn primary" type="button"></button>
   </footer>
 </div>
 <div class="sheet-back" id="sheet-back">
@@ -1094,6 +1119,51 @@ function onAlert(a) {
     n.onclick = () => { window.focus(); toggleAlerts(true); n.close(); };
   }
 }
+// -- watched environments (SPEC §10.14) -----------------------------------------------
+function envLabel() {
+  const n = (dash && dash.environments || []).length;
+  $("envs-label").textContent = n ? fmt(L.dash_env_some, {count: n}) : L.dash_env_all;
+  $("envs").classList.toggle("on", n > 0);
+}
+function envChecks() { return [...$("env-list").querySelectorAll("input")]; }
+async function toggleEnvs(open) {
+  const pop = $("env-pop");
+  open = open ?? !pop.classList.contains("open");
+  pop.classList.toggle("open", open);
+  $("envs").setAttribute("aria-expanded", String(open));
+  if (!open) return;
+  const b = $("envs").getBoundingClientRect();
+  pop.style.left = Math.max(16, Math.min(b.left, innerWidth - pop.offsetWidth - 16)) + "px";
+  pop.style.top = (b.bottom + 6) + "px";
+  const list = $("env-list");
+  list.textContent = ""; $("env-msg").textContent = L.dash_env_loading; $("env-save").disabled = true;
+  const r = await api("/api/environments");
+  $("env-msg").textContent = "";
+  if (!r.ok) { const e = el("li", "err-text", r.data.error || r.error); list.appendChild(e); return; }
+  const selected = new Set(r.data.selected || []);
+  for (const name of [...new Set([...r.data.all, ...selected])]) {
+    const li = el("li"), l = el("label", "check"), i = el("input");
+    i.type = "checkbox"; i.value = name; i.checked = selected.has(name);
+    l.append(i, el("span", "", name)); li.appendChild(l); list.appendChild(li);
+  }
+  $("env-save").disabled = false;
+}
+$("envs").onclick = (e) => { e.stopPropagation(); toggleAlerts(false); toggleEnvs(); };
+$("env-pop").addEventListener("click", (e) => e.stopPropagation());
+document.addEventListener("click", () => { if ($("env-pop").classList.contains("open")) toggleEnvs(false); });
+$("env-all").onclick = () => envChecks().forEach((i) => { i.checked = true; });
+$("env-none").onclick = () => envChecks().forEach((i) => { i.checked = false; });
+$("env-save").onclick = async () => {
+  const checks = envChecks();
+  let selected = checks.filter((i) => i.checked).map((i) => i.value);
+  if (selected.length === checks.length) selected = [];  // all ticked: all, new ones included
+  $("env-save").disabled = true;
+  const r = await api("/api/environments", {selected});
+  $("env-save").disabled = false;
+  if (!r.ok) { $("env-msg").textContent = r.data.error || r.error; return; }
+  if (dash) { dash.environments = r.data.selected; envLabel(); }
+  toggleEnvs(false);
+};
 $("bell").onclick = (e) => { e.stopPropagation(); toggleAlerts(); };
 $("alerts-read").onclick = markRead;
 $("alerts-pop").addEventListener("click", (e) => e.stopPropagation());
@@ -1416,6 +1486,9 @@ function applyLabels(language) {
   $("stop").textContent = L.web_stop; $("clear").textContent = L.web_clear;
   $("export").textContent = L.web_export; $("dash-title").textContent = L.dash_title;
   $("refresh-label").textContent = L.dash_refresh;
+  $("envs").title = L.dash_env_help; $("env-title").textContent = L.dash_env; $("env-help").textContent = L.dash_env_help;
+  $("env-save").textContent = L.dash_env_save; $("env-all").textContent = L.dash_env_check_all;
+  $("env-none").textContent = L.dash_env_check_none; envLabel();
   $("handover-label").textContent = L.dash_handover; $("handover").title = L.dash_handover_help; $("chat-title").textContent = L.dash_chat;
   $("settings-label").textContent = L.set_open; $("theme").title = L.set_theme_toggle;
   $("theme").setAttribute("aria-label", L.set_theme_toggle);
@@ -1430,7 +1503,7 @@ function handle(ev) {
   switch (ev.type) {
     case "hello": L = ev.labels; applyLabels(ev.language); log.textContent = ""; thinking = null; break;
     case "state": renderState(ev); break;
-    case "dashboard": dash = ev; alertList = ev.alerts || alertList; renderAlerts(); renderDash(); renderSearch(); break;
+    case "dashboard": dash = ev; alertList = ev.alerts || alertList; renderAlerts(); renderDash(); renderSearch(); envLabel(); break;
     case "alert": onAlert(ev); break;
     case "reload": location.reload(); break;
     case "clear": log.textContent = ""; thinking = null; setBusy(busy); break;

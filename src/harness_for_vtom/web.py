@@ -195,7 +195,31 @@ class WebState:
             "refresh_s": self._refresh_s(),
             "alerts": self.alerts,
             "job_search": self._job_queries(),
+            "environments": self._watched(),
         }
+
+    def _watched(self) -> list[str]:
+        """Environments watched on the dashboard server (SPEC §10.14). Empty: all."""
+        if self.session is None or self.dashboard_server not in self.session.mcp.servers:
+            return []
+        return list(self.session.mcp.servers[self.dashboard_server].config.environments)
+
+    def set_watched(self, server_id: str, environments: list[str]) -> HarnessConfig:
+        """New configuration with the watched environments of a server, applied without
+        a new session (the conversation stays)."""
+        assert self.session is not None
+        servers = [
+            s.model_copy(update={"environments": environments}) if s.id == server_id else s
+            for s in self.session.config.mcp_servers
+        ]
+        config = self.session.config.model_copy(update={"mcp_servers": servers})
+        self.session.config = config
+        state = self.session.mcp.servers[server_id]
+        state.config = next(s for s in servers if s.id == server_id)
+        if self.dashboard_server == server_id:
+            self._baseline = {}  # new scope: the next refresh is the alert baseline
+        self.wake_dashboard()
+        return config
 
     def _job_queries(self) -> dict[str, bool]:
         """Which job queries the dashboard server has (SPEC §10.11)."""
@@ -913,6 +937,54 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
         )
         return JSONResponse(result.to_dict())
 
+    async def environments_get(request: Request) -> Response:
+        """All environments of the active server and the watched ones (SPEC §10.14)."""
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        found = active_server()
+        if isinstance(found, Response):
+            return found
+        mcp, server = found
+        try:
+            is_error, text = await asyncio.wait_for(
+                mcp.call_tool("vtom_execute", {"code": starters.ENVIRONMENTS}, server_id=server.id),
+                dashboard.WIDGET_TIMEOUT_S,
+            )
+        except Exception as exc:
+            is_error, text = True, f"{type(exc).__name__}: {exc}"
+        names: list[str] = []
+        if not is_error:
+            with contextlib.suppress(ValueError):
+                value = json.loads(text)
+                if isinstance(value, list):
+                    names = [str(v) for v in value if isinstance(v, str) and v]
+        if is_error or not names:
+            error = text[:300] if is_error else state.messages("dash_env_none")
+            return JSONResponse({"error": error, "selected": server.environments}, status_code=502)
+        return JSONResponse({"all": names, "selected": server.environments})
+
+    async def environments_save(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        if state.config_path is None:
+            return JSONResponse({"error": "no configuration path"}, status_code=409)
+        found = active_server()
+        if isinstance(found, Response):
+            return found
+        _, server = found
+        selected = (await body(request)).get("selected")
+        if not isinstance(selected, list) or not all(isinstance(x, str) for x in selected):
+            return JSONResponse({"error": "selected must be a list of names"}, status_code=400)
+        names = sorted({x.strip() for x in selected if x.strip()})
+        config = state.set_watched(server.id, names)
+        try:
+            write_config(state.config_path, dump_config(config))
+        except OSError as exc:
+            return JSONResponse({"error": str(exc)}, status_code=500)
+        return JSONResponse({"ok": True, "selected": names})
+
     def job_of(data: dict[str, Any]) -> dict[str, str]:
         return {k: str(data.get(k) or "") for k in ("env", "app", "job")}
 
@@ -1187,6 +1259,8 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
             Route("/api/export", export),
             Route("/api/dashboard/refresh", refresh, methods=["POST"]),
             Route("/api/dashboard/detail", dashboard_detail, methods=["POST"]),
+            Route("/api/environments", environments_get, methods=["GET"]),
+            Route("/api/environments", environments_save, methods=["POST"]),
             Route("/api/settings", settings_get),
             Route("/api/settings", settings_save, methods=["POST"]),
             Route("/api/secret", secret_set, methods=["POST"]),

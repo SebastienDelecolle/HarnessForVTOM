@@ -642,6 +642,16 @@ Three read queries of a server, in the configuration: `job_search`, `job_log` an
 
 ---
 
+### 10.14 Watched environments
+
+The operator chooses the environments that the dashboard watches. The choice is stored.
+
+- `mcp_servers[].environments`: list of environment names. Empty or missing: all environments.
+- **Environments** in the dashboard header opens the list of the environments of the active server (`GET /api/environments`, Code Mode: `domain_getEnvironments`). The operator ticks the ones to watch; **Save** writes the configuration file (`POST /api/environments {selected}`). All ticked is stored as empty, so a new environment is watched too. The button shows the number of watched environments.
+- The change applies at once, without a new session: the conversation stays. The next refresh is the new alert baseline.
+- With a filter, the harness puts `const HFV_ENVS = [...];` before the code of each `vtom_execute` widget and detail query, and keeps only the rows whose `env`, `environment` or `environmentName` is watched (rows without environment stay). The engines starter counts only the watched environments. Agents have no environment: they are not filtered.
+- The alerts and the shift report come from the widgets, so they follow the filter. The job search does not.
+
 ## 11. Quality and release
 
 - Tests: `pytest`. Unit tests for `config`, `guards`, `masking`, `contract`.
