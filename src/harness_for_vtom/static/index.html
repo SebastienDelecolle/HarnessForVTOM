@@ -1652,7 +1652,12 @@ function tabLLM(c) {
   const llm = cfg.llm;
   const s = section(c, L.set_tab_llm);
   const f = fields(s);
-  field(f, L.set_model, text(llm, "model", {placeholder: "deepseek/deepseek-chat"}), L.set_model_help, true);
+  const model = text(llm, "model", {placeholder: "deepseek/deepseek-chat"});
+  // Suggestions from LiteLLM; any other model name can still be typed.
+  const list = el("datalist"); list.id = "hfv-models";
+  for (const m of S.models || []) { const o = el("option"); o.value = m; list.appendChild(o); }
+  model.setAttribute("list", list.id);
+  field(f, L.set_model, model, L.set_model_help, true).appendChild(list);
   field(f, L.set_api_base, text(llm, "api_base", {nullable: true, placeholder: "http://localhost:11434"}), L.set_api_base_help, true);
   let redraw = () => {};
   const keyField = field(f, L.set_api_key_env, text(llm, "api_key_env", {nullable: true, onchange: () => redraw()}), null, true);

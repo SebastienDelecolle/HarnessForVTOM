@@ -55,7 +55,7 @@ from .contract import CODE_MODE
 from .errors import HarnessError, NoServerError
 from .guards import is_production
 from .i18n import EN, Messages
-from .llm import LLMClient
+from .llm import LLMClient, known_models
 from .masking import Masker
 from .mcp_manager import MCPManager, ServerStatus
 from .report import default_filename
@@ -726,6 +726,7 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
                 "template": TEMPLATE.model_dump(mode="json"),
                 "presets": presets(),
                 "starters": starters.STARTERS,
+                "models": known_models(),
             }
         )
 

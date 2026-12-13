@@ -7,6 +7,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Settings: the model field suggests the LiteLLM models of the main providers that declare tool calling (Anthropic, OpenAI, Mistral, DeepSeek, Gemini, xAI, Groq). Any other model name can still be typed.
 - Service mode: `hfv web --host 0.0.0.0 --allowed-host NAME`, fixed token in `HFV_WEB_TOKEN`, and `deploy/install-service.sh` with the systemd unit `harness-for-vtom.service` started at boot (SPEC §10.13).
 - Favicon: a job chain on the accent colour, inline in the page.
 

@@ -104,6 +104,7 @@ async def test_settings_get_hides_values(tmp_path: Path, memory_keyring: MemoryK
         assert data["config"]["mcp_servers"][0]["id"] == "vtom_prod"
         assert data["template"]["llm"]["api_key_env"] == "HFV_LLM_API_KEY"
         assert data["keyring"] is True
+        assert "deepseek/deepseek-chat" in data["models"]
         r = await client.post("/api/secrets", json={"names": ["HFV_TEST_KEY", "HFV_NONE"]})
         assert r.json()["secrets"] == {"HFV_TEST_KEY": "keyring", "HFV_NONE": None}
         assert SECRET not in r.text

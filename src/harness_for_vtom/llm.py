@@ -18,6 +18,37 @@ from .errors import (
     LLMTimeoutError,
 )
 
+MODEL_PROVIDERS = ("anthropic", "openai", "mistral", "deepseek", "gemini", "xai", "groq")
+"""Providers with a direct API whose models are suggested in the settings page."""
+
+_known_models: list[str] | None = None
+
+
+def known_models() -> list[str]:
+    """LiteLLM chat models of MODEL_PROVIDERS that declare function calling, sorted.
+
+    Names are "provider/model", ready for llm.model. Suggestions only: any LiteLLM
+    model string stays accepted (SPEC §10.6)."""
+    global _known_models
+    if _known_models is None:
+        names: set[str] = set()
+        try:
+            cost: dict[str, dict[str, Any]] = _litellm().model_cost
+        except Exception:
+            cost = {}
+        for key, info in cost.items():
+            provider = info.get("litellm_provider")
+            if provider not in MODEL_PROVIDERS or info.get("mode") != "chat":
+                continue
+            if not info.get("supports_function_calling"):
+                continue
+            model = key.split("/", 1)[1] if key.startswith(f"{provider}/") else key
+            if "/" in model or "ft:" in model:
+                continue
+            names.add(f"{provider}/{model}")
+        _known_models = sorted(names)
+    return list(_known_models)
+
 
 @dataclass(frozen=True)
 class ToolCall:

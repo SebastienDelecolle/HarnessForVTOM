@@ -6,6 +6,7 @@ from typing import Any
 import litellm
 import pytest
 
+from harness_for_vtom import llm as llm_module
 from harness_for_vtom.config import LLMConfig
 from harness_for_vtom.errors import (
     LLMAuthError,
@@ -14,7 +15,7 @@ from harness_for_vtom.errors import (
     LLMRateLimitError,
     LLMTimeoutError,
 )
-from harness_for_vtom.llm import LLMClient
+from harness_for_vtom.llm import LLMClient, known_models
 
 
 def _response(content: str | None, tool_calls: list[Any] | None = None) -> Any:
@@ -149,3 +150,39 @@ def test_context_window_and_token_count() -> None:
     assert LLMClient(LLMConfig(model="nobody/unknown-model")).context_window() is None
     messages = [{"role": "user", "content": "hello " * 100}]
     assert 50 < known.count_tokens(messages, []) < 400
+
+
+def test_known_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    cost = {
+        "gpt-4o": {"litellm_provider": "openai", "mode": "chat", "supports_function_calling": True},
+        "deepseek/deepseek-chat": {
+            "litellm_provider": "deepseek",
+            "mode": "chat",
+            "supports_function_calling": True,
+        },
+        "deepseek-chat": {
+            "litellm_provider": "deepseek",
+            "mode": "chat",
+            "supports_function_calling": True,
+        },
+        "no-tools": {"litellm_provider": "openai", "mode": "chat"},
+        "text-embedding-3": {
+            "litellm_provider": "openai",
+            "mode": "embedding",
+            "supports_function_calling": True,
+        },
+        "bedrock/x": {
+            "litellm_provider": "bedrock",
+            "mode": "chat",
+            "supports_function_calling": True,
+        },
+        "ft:gpt-4o:me": {
+            "litellm_provider": "openai",
+            "mode": "chat",
+            "supports_function_calling": True,
+        },
+    }
+    monkeypatch.setattr(litellm, "model_cost", cost)
+    monkeypatch.setattr(llm_module, "_known_models", None)
+    assert known_models() == ["deepseek/deepseek-chat", "openai/gpt-4o"]
+    monkeypatch.setattr(llm_module, "_known_models", None)
