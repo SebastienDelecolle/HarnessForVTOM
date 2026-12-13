@@ -104,7 +104,7 @@ The harness reads the first file found, in this order:
 - Secret fields end with `_env`. They hold the **name** of an environment variable.
 - The loader rejects keys named `api_key`, `token`, `password` or `secret` with an explicit error.
 - A value comes from the environment, or else from the **operating-system keyring** (service `harness-for-vtom`, user = variable name): Windows Credential Manager, macOS Keychain, Secret Service on Linux. An environment value wins.
-- The web settings page (§10.6) writes values to the keyring only. It never returns a value: it shows only where it comes from (`keyring`, `env` or missing).
+- The web settings page (§10.6) writes values to the keyring only, or to the `HFV_SECRETS_FILE` file in service mode (§10.13). It never returns a value: it shows only where it comes from (`keyring`, `file`, `env` or missing).
 
 ### 3.3 Schema
 
@@ -123,7 +123,8 @@ mcp_servers:
     label: "VTOM Production"
     transport: http                     # http | stdio
     url: https://mcp-vtom-prod.example.local/mcp
-    headers_env:                        # header name -> env var name
+    headers_env:                        # header name -> env var name; Authorization: a bare
+                                        # token gets "Bearer " (a value with a scheme is kept)
       Authorization: HFV_VTOM_PROD_AUTH
     verify_tls: true
     mode: read_only                     # read_only | supervised | autonomous

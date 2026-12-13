@@ -7,6 +7,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `Authorization` header: a bare token gets the `Bearer ` scheme. The secret can hold the token alone; a value with a scheme (`Bearer x`, `Basic x`) is sent unchanged.
 - Service mode: secrets (API keys) can be saved from the settings page. `HFV_SECRETS_FILE` replaces the keyring by a file readable by the service account only; the systemd unit sets it.
 - Settings: the model field suggests the LiteLLM models of the main providers that declare tool calling (Anthropic, OpenAI, Mistral, DeepSeek, Gemini, xAI, Groq). Any other model name can still be typed.
 - Service mode: `hfv web --host 0.0.0.0 --allowed-host NAME`, fixed token in `HFV_WEB_TOKEN`, and `deploy/install-service.sh` with the systemd unit `harness-for-vtom.service` started at boot (SPEC §10.13).

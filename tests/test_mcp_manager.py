@@ -152,3 +152,13 @@ async def test_http_transport(http_server: str, monkeypatch: pytest.MonkeyPatch)
         assert "PROD" in text
     finally:
         await mcp.close()
+
+
+def test_authorization_header_gets_bearer() -> None:
+    from harness_for_vtom.mcp_manager import header_value
+
+    assert header_value("Authorization", "abc123") == "Bearer abc123"
+    assert header_value("authorization", " abc123\n") == "Bearer abc123"
+    assert header_value("Authorization", "Bearer abc123") == "Bearer abc123"
+    assert header_value("Authorization", "Basic dXNlcjpwdw==") == "Basic dXNlcjpwdw=="
+    assert header_value("X-API-KEY", "abc123") == "abc123"

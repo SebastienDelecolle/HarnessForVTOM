@@ -114,6 +114,17 @@ def _server_info(result: Any) -> dict[str, Any]:
     return info
 
 
+def header_value(header: str, value: str) -> str:
+    """Value sent for an HTTP header of headers_env (SPEC §3.3).
+
+    Authorization: a bare token (no space) gets the "Bearer " scheme, so the secret can
+    hold the token alone. A value with a scheme ("Bearer x", "Basic x") is kept."""
+    value = value.strip()
+    if header.lower() == "authorization" and value and " " not in value:
+        return f"Bearer {value}"
+    return value
+
+
 class MCPManager:
     def __init__(
         self,
@@ -219,7 +230,7 @@ class MCPManager:
         else:
             assert cfg.url  # checked by configuration validation
             headers = {
-                header: os.environ[env_name]
+                header: header_value(header, os.environ[env_name])
                 for header, env_name in cfg.headers_env.items()
                 if env_name in os.environ
             }
