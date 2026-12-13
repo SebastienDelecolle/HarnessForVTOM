@@ -64,7 +64,7 @@ def _code(text: str) -> LLMResponse:
 
 def test_presets() -> None:
     ids = [p.id for p in widget_builder.PRESETS]
-    assert ids == ["engines", "agents", "job_status", "jobs_error", "jobs_running"]
+    assert ids == ["engines", "agents", "job_status", "jobs_error"]
     item = widget_builder.preset("jobs_error")
     assert item is not None
     widget = widget_builder.preset_widget(item, "Jobs en erreur", "Pourquoi {job} ?")

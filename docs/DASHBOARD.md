@@ -12,7 +12,7 @@ The dashboard of the active server refreshes every `dashboard.refresh_s` seconds
 |---|---|---|
 | `ratio` | `{"value": N, "total": M}` | Engines ON / engines, agents OK / agents |
 | `counters` | `{"OK": 412, "ERROR": 3}` or `[{"status": "OK", "count": 412}]` | Jobs per status |
-| `table` | `[{"job": "BACKUP_DB", "status": "ERROR"}, ...]` | Jobs in error, jobs running |
+| `table` | `[{"job": "BACKUP_DB", "status": "ERROR"}, ...]` | Jobs in error |
 
 Colours: status names that contain `error`, `ko`, `fail` show in red; `running`, `en cours` in blue;
 `waiting`, `hold`, `suspendu` in orange; `ok`, `terminé`, `on` in green.
@@ -21,7 +21,7 @@ Colours: status names that contain `error`, `ko`, `fail` show in red; `running`,
 
 In `hfv web`, open **Settings > Dashboard**, then click **Add the recommended widgets**.
 
-1. The harness adds the missing widgets: engines ON, agents OK, jobs per status, jobs in error, jobs running.
+1. The harness adds the missing widgets: engines ON, agents OK, jobs per status, jobs in error.
 2. For each widget, the harness tests its starter code (operations `monitoring_getDomainJobsStatus`, `monitoring_getAgentsStatus`...). If the test fails, or if the widget has no starter code (engines ON), the assistant searches the VTOM API (`vtom_search`, `vtom_schema`) and writes the query.
 3. The harness runs the query once and checks the result. On an error, the assistant fixes the query (3 attempts at most).
 4. Read the code of each widget. Each widget shows a preview of its result.
@@ -177,4 +177,4 @@ The operation names above (`listEngines`, `listJobs`) are **examples**. Use the 
 6. Fix each widget marked `error`, then start `hfv web`.
 
 Suggested widgets: engines ON / total (`ratio`), agents OK / total (`ratio`), jobs per status (`counters`),
-jobs in error (`table` with `ask`), jobs running (`table`).
+jobs in error (`table` with `ask`).

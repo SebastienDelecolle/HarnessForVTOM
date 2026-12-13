@@ -28,7 +28,6 @@ const job = (j) => ({
 
 _JOBS = "const jobs = list(await vtom.monitoring_getDomainJobsStatus({}));\n"
 _SINCE = 'pick(j, "lastEnd", "endDate", "end", "lastRunEnd", "beginDate", "date")'
-_START = 'pick(j, "beginDate", "startDate", "start", "lastStart", "date")'
 
 _AGENT_OK = r"/^(ok|up|on|running|started|connected|active|available|alive)/i"
 
@@ -47,14 +46,6 @@ return out;
 return jobs
   .filter((j) => /err|fail|abort|ko/i.test(job(j).status))
   .map((j) => ({{...job(j), since: String({_SINCE})}}));
-""",
-    "jobs_running": _HELPERS
-    + _JOBS
-    + f"""\
-return jobs
-  .filter((j) => /run|cours|exec/i.test(job(j).status))
-  .map((j) => {{ const r = job(j); return {{env: r.env, app: r.app, job: r.job,
-    start: String({_START})}}; }});
 """,
     "agents": _HELPERS
     + f"""\

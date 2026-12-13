@@ -19,6 +19,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The dashboard shows problems only: the recommended widget for running jobs (`jobs_running`) is removed.
 - French interface: the handover button and note are named « Bilan de poste » (was « Relève »).
 
 ### Fixed

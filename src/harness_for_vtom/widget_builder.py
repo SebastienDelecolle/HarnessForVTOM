@@ -126,14 +126,6 @@ PRESETS: tuple[Preset, ...] = (
         ask=True,
         alert=True,
     ),
-    Preset(
-        "jobs_running",
-        "table",
-        "Jobs currently running, over all environments. One row per job with the keys "
-        "env (environment), app (application), job (job name), start (start date or time, "
-        "if the API gives it).",
-        ("env", "app", "job", "start"),
-    ),
 )
 
 

@@ -89,15 +89,11 @@ def test_widget_starters(tmp_path: Path) -> None:
         {"env": "PROD", "app": "NIGHTLY", "job": "BACKUP_DB", "status": "Error",
          "since": "2026-12-12T02:10:00"}
     ]  # fmt: skip
-    running, _ = run(STARTERS["jobs_running"])
-    assert running == [
-        {"env": "PROD", "app": "NIGHTLY", "job": "PURGE", "start": "2026-12-12T05:12:00"}
-    ]
     agents, _ = run(STARTERS["agents"])
     assert shape(_w("ratio"), agents) == {"value": 1, "total": 2}
     detail, _ = run(STARTERS["agents.detail"])
     assert detail[1] == {"agent": "agent2", "host": "srv2", "status": "Stopped", "version": ""}
-    for code in (STARTERS["jobs_error"], STARTERS["jobs_running"], STARTERS["agents.detail"]):
+    for code in (STARTERS["jobs_error"], STARTERS["agents.detail"]):
         shape(_w("table"), run(code)[0])  # flat rows
 
 
