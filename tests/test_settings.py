@@ -278,7 +278,7 @@ async def test_widget_build_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert data["code"] == "return await vtom.listJobs();"
     assert data["ok"] is False and data["attempts"] == 3 and "BACKUP_DB" in data["error"]
     assert [p["id"] for p in presets][:2] == ["engines", "agents"]
-    assert presets[0]["title"] == "Moteurs ON"
+    assert presets[0]["title"] == "Moteurs démarrés"
     detail = presets[0]["detail"]
     assert detail["ask"] == "Depuis quand le moteur de l'environnement {env} est-il allumé ?"
     assert detail["ask_bad"] == (

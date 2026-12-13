@@ -20,6 +20,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - Row questions: `ask_bad` (widget and detail) is the question for a row whose status is abnormal (red); `ask` stays the question for the other rows. Engines: « Pourquoi le moteur de l'environnement {env} est-il en état {status} ? » when stopped, « Depuis quand le moteur de l'environnement {env} est-il allumé ? » when running.
+- Widget titles: « Moteurs démarrés » and « Agents disponibles » (« Engines started », « Agents available »), were « Moteurs ON » and « Agents OK ».
 - Jobs in error: only the **Analyse** button; the log button is removed from the dashboard list (the log stays in **Search a job**).
 - `on_off` (widget and detail): the status shows as « Démarré » / « Stop » (« Started » / « Stopped » in English), the raw status in the tooltip. Engines and agents use it.
 - Agents: « Pourquoi l'agent {agent} est-il en état {status} ? » when abnormal, « Depuis quand l'agent {agent} est-il allumé ? » otherwise (the host is no longer in the question).
