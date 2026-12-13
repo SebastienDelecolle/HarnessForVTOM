@@ -149,7 +149,7 @@ async def test_write_masks_the_facts(tmp_path: Path) -> None:
     sent = llm.requests[0][0]["content"]
     assert "srv-db01.example.com" not in sent and "Answer in French" in sent
     assert "**À surveiller**" in sent and "{" not in sent.split("Facts:")[0]
-    assert text.startswith("# Relève d'équipe : VTOM Production\n")
+    assert text.startswith("# Bilan de poste : VTOM Production\n")
     assert "Période : du " in text and "(8 h)" in text and "3 moteurs sur 4" in text
     assert "### Alertes et erreurs de widgets (2)" in text
     assert "srv-db01.example.com" in text  # the local document has the real values

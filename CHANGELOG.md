@@ -17,6 +17,10 @@ The project uses [Semantic Versioning](https://semver.org/).
 - Shift handover: **Handover** on the dashboard and `hfv handover --hours 8`. The harness collects the dashboard, the trends, and the alerts, widget errors and actions of the period from the audit log; one LLM request writes the note (situation, incidents, actions, to watch). Copy or download it as Markdown. Audit event `handover`.
 - Job history: a third read query (`job_history`). The log view shows the last runs of the job: a bar per run (duration, result), the average duration and the table of the runs.
 
+### Changed
+
+- French interface: the handover button and note are named « Bilan de poste » (was « Relève »).
+
 ### Fixed
 
 - The check of generated widget code missed write operations with a group prefix (`vtom.domain_createApplication`) or called with brackets. It now refuses them.
