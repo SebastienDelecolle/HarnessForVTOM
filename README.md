@@ -126,7 +126,7 @@ To start the web interface at boot on a shared server (systemd), from a clone of
 sudo ./deploy/install-service.sh --allowed-host 192.168.1.10 --allowed-host vtom-ia
 ```
 
-The script prints the page URL with its fixed token. Configuration and secrets (API keys): the **Settings** page, stored in `/var/lib/harness-for-vtom/config.yaml` and `secrets.env`. Network settings and access token: `/etc/harness-for-vtom/hfv.env`. `systemctl restart harness-for-vtom` applies a change; `journalctl -u harness-for-vtom` shows the logs. Run the script again to update. The page uses plain HTTP: keep it on a trusted network or behind a TLS reverse proxy. Details: [SPEC §10.13](docs/SPEC.md).
+The script prints the page URL with its fixed token. Configuration and secrets (API keys): the **Settings** page, stored in `/var/lib/harness-for-vtom/config.yaml` and `secrets.env`. Network settings and access token: `/etc/harness-for-vtom/hfv.env`; `HFV_WEB_NO_TOKEN=1` there opens the page without a token (trusted network only). `systemctl restart harness-for-vtom` applies a change; `journalctl -u harness-for-vtom` shows the logs. Run the script again to update. The page uses plain HTTP: keep it on a trusted network or behind a TLS reverse proxy. Details: [SPEC §10.13](docs/SPEC.md).
 
 ## VTOM MCP server contract
 

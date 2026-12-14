@@ -554,6 +554,14 @@ def web(
     no_browser: Annotated[
         bool, typer.Option("--no-browser", help="Do not open the web browser.")
     ] = False,
+    no_token: Annotated[
+        bool,
+        typer.Option(
+            "--no-token",
+            help="No access token: anyone who reaches an allowed host opens the page "
+            "(trusted network only; or HFV_WEB_NO_TOKEN=1).",
+        ),
+    ] = False,
     verbose: VerboseOpt = False,
 ) -> None:
     """Start the web interface on http://127.0.0.1:PORT.
@@ -579,7 +587,7 @@ def web(
     if cfg is not None:
         _t = Messages(cfg.ui.language)
     try:
-        options = web_options(host, allowed_host or [], os.environ)
+        options = web_options(host, allowed_host or [], os.environ, no_token=no_token)
     except ConfigError as exc:
         _fail(exc)
     _run(_web(cfg, path, error, server, force, port, not no_browser, options))
@@ -587,6 +595,7 @@ def web(
 
 WILDCARD_HOSTS = ("0.0.0.0", "::", "")
 MIN_TOKEN_LEN = 16
+TRUE_VALUES = ("1", "true", "yes", "on")
 
 
 @dataclass(frozen=True)
@@ -597,6 +606,8 @@ class WebOptions:
     extra_hosts: tuple[str, ...]
     token: str | None
     """Fixed token from HFV_WEB_TOKEN, or None for a random one."""
+    require_token: bool = True
+    """False with --no-token or HFV_WEB_NO_TOKEN: the page opens without a token."""
 
     @property
     def url_host(self) -> str:
@@ -606,7 +617,9 @@ class WebOptions:
         return "127.0.0.1" if self.host in WILDCARD_HOSTS else self.host
 
 
-def web_options(host: str, allowed: list[str], env: Mapping[str, str]) -> WebOptions:
+def web_options(
+    host: str, allowed: list[str], env: Mapping[str, str], *, no_token: bool = False
+) -> WebOptions:
     """Read and check the network options. Raise ConfigError on a bad value."""
     host = host.strip()
     names: list[str] = []
@@ -625,7 +638,10 @@ def web_options(host: str, allowed: list[str], env: Mapping[str, str]) -> WebOpt
             "--host 0.0.0.0 needs --allowed-host (or HFV_WEB_ALLOWED_HOSTS): "
             "the names or addresses the browsers use to reach the page"
         )
-    return WebOptions(host=host or "0.0.0.0", extra_hosts=tuple(names), token=token)
+    no_token = no_token or env.get("HFV_WEB_NO_TOKEN", "").strip().lower() in TRUE_VALUES
+    return WebOptions(
+        host=host or "0.0.0.0", extra_hosts=tuple(names), token=token, require_token=not no_token
+    )
 
 
 async def _web(
@@ -648,6 +664,7 @@ async def _web(
     state = WebState(session=None, messages=_t, config_path=path, force=force)
     if options.token is not None:
         state.token = options.token
+    state.require_token = options.require_token
     state.setup_error = error
     if cfg is not None:
         with err.status(_t("connecting")):
@@ -669,7 +686,9 @@ async def _web(
         )
         uv_server = uvicorn.Server(uv_config)
         url = f"http://{options.url_host}:{port}/?token={state.token}"
-        if options.token is not None:
+        if not options.require_token:
+            url = f"http://{options.url_host}:{port}/"
+        elif options.token is not None:
             # Fixed token: do not write it to the service journal.
             url = f"http://{options.url_host}:{port}/?token=<HFV_WEB_TOKEN>"
         console.print(_t("web_started", url=url), markup=False, highlight=False)

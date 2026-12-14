@@ -101,6 +101,8 @@ class WebState:
     """Why no session could be opened."""
     force: bool = False
     token: str = field(default_factory=lambda: secrets.token_urlsafe(24))
+    require_token: bool = True
+    """False in service mode with HFV_WEB_NO_TOKEN: only the Host and Origin checks stay."""
     transcript: list[dict[str, Any]] = field(default_factory=list)
     subscribers: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set)
     approvals: dict[str, asyncio.Future[bool]] = field(default_factory=dict)
@@ -567,7 +569,7 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
         origin = request.headers.get("origin")
         if origin is not None and origin.lower() not in allowed_origins:
             return JSONResponse({"error": "forbidden origin"}, status_code=403)
-        if not need_token:
+        if not need_token or not state.require_token:
             return None
         token = (
             request.query_params.get("token", "")

@@ -251,7 +251,16 @@ def test_web_options_default_is_local() -> None:
     assert options.host == "127.0.0.1"
     assert options.extra_hosts == ()
     assert options.token is None
+    assert options.require_token
     assert options.url_host == "127.0.0.1"
+
+
+def test_web_options_without_token() -> None:
+    env = {"HFV_WEB_ALLOWED_HOSTS": "lxc-ia", "HFV_WEB_NO_TOKEN": "1"}
+    assert not cli.web_options("0.0.0.0", [], env).require_token
+    assert not cli.web_options("0.0.0.0", ["lxc-ia"], {}, no_token=True).require_token
+    off = {"HFV_WEB_ALLOWED_HOSTS": "lxc-ia", "HFV_WEB_NO_TOKEN": "0"}
+    assert cli.web_options("0.0.0.0", [], off).require_token
 
 
 def test_web_options_service_mode() -> None:

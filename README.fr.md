@@ -116,7 +116,7 @@ Pour démarrer l'interface web au démarrage d'un serveur partagé (systemd), de
 sudo ./deploy/install-service.sh --allowed-host 192.168.1.10 --allowed-host vtom-ia
 ```
 
-Le script affiche l'URL de la page avec son jeton fixe. Configuration et secrets (clés API) : la page **Paramètres**, enregistrés dans `/var/lib/harness-for-vtom/config.yaml` et `secrets.env`. Réglages réseau et jeton d'accès : `/etc/harness-for-vtom/hfv.env`. `systemctl restart harness-for-vtom` applique un changement ; `journalctl -u harness-for-vtom` affiche les journaux. Relancez le script pour mettre à jour. La page est en HTTP simple : gardez-la sur un réseau de confiance ou derrière un proxy inverse TLS. Détails : [SPEC §10.13](docs/SPEC.md) (en anglais).
+Le script affiche l'URL de la page avec son jeton fixe. Configuration et secrets (clés API) : la page **Paramètres**, enregistrés dans `/var/lib/harness-for-vtom/config.yaml` et `secrets.env`. Réglages réseau et jeton d'accès : `/etc/harness-for-vtom/hfv.env` ; `HFV_WEB_NO_TOKEN=1` y ouvre la page sans jeton (réseau de confiance seulement). `systemctl restart harness-for-vtom` applique un changement ; `journalctl -u harness-for-vtom` affiche les journaux. Relancez le script pour mettre à jour. La page est en HTTP simple : gardez-la sur un réseau de confiance ou derrière un proxy inverse TLS. Détails : [SPEC §10.13](docs/SPEC.md) (en anglais).
 
 ## Serveurs MCP VTOM acceptés
 

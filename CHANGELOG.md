@@ -7,6 +7,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Service mode without token: `hfv web --no-token` or `HFV_WEB_NO_TOKEN=1`. The page opens from any browser of the network; the `Host` and `Origin` checks stay (SPEC §10.13).
 - Watched environments: **Environments** in the dashboard header lists the environments of the server; the ticked ones are saved in `mcp_servers[].environments`. The widgets, alerts and shift report keep only those environments (SPEC §10.14).
 - `Authorization` header: a bare token gets the `Bearer ` scheme. The secret can hold the token alone; a value with a scheme (`Bearer x`, `Basic x`) is sent unchanged.
 - Service mode: secrets (API keys) can be saved from the settings page. `HFV_SECRETS_FILE` replaces the keyring by a file readable by the service account only; the systemd unit sets it.

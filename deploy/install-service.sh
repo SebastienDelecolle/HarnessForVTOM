@@ -71,6 +71,8 @@ HFV_WEB_PORT=$PORT
 HFV_WEB_ALLOWED_HOSTS=$(IFS=,; echo "${HOSTS[*]}")
 # Fixed access token: open http://HOST:PORT/?token=<value>
 HFV_WEB_TOKEN=$TOKEN
+# 1: no token at all, the page opens from any browser of the network (trusted network only).
+#HFV_WEB_NO_TOKEN=1
 # Secrets named in config.yaml (*_env fields): set them in the Settings page
 # (stored in $STATE/secrets.env), or here. A value set here takes precedence.
 #HFV_LLM_API_KEY=

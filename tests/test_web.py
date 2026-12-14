@@ -215,3 +215,22 @@ async def test_service_mode_allowed_hosts(tmp_path: Path) -> None:
         assert resp.status_code == 403
         resp = await client.post("/api/ask", json={"text": "x"}, headers={"X-HFV-Token": "no"})
         assert resp.status_code == 403
+
+
+async def test_service_mode_without_token(tmp_path: Path) -> None:
+    state = _state(tmp_path, "read_only")
+    state.require_token = False
+    app = create_app(state, port=PORT, extra_hosts=["192.168.1.103"])
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://192.168.1.103:8765"
+    ) as client:
+        resp = await client.post("/api/command", json={"name": "clear"})
+        assert resp.status_code == 200
+        bad = {"X-HFV-Token": "no"}
+        resp = await client.post("/api/command", json={"name": "clear"}, headers=bad)
+        assert resp.status_code == 200
+        # The Host and Origin checks stay.
+        assert (await client.get("/", headers={"Host": "evil.example:8765"})).status_code == 403
+        evil = {"Origin": "http://evil.example:8765"}
+        resp = await client.post("/api/command", json={"name": "clear"}, headers=evil)
+        assert resp.status_code == 403
