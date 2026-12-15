@@ -852,6 +852,7 @@ function clickable(node, action) {
 }
 const TIME_COLS = /^(since|start|started|end|date|time|heure|début|debut|depuis|last|updated)/i;
 const STATUS_COLS = /status|statut|state|état|etat/i;
+function colLabel(col) { return L["dash_col_" + String(col).toLowerCase()] || col; }
 function isJobList(columns) { return columns.includes("job"); }
 function jobList(w, rows, columns) {
   const list = el("ul", "jobs");
@@ -876,7 +877,7 @@ function jobList(w, rows, columns) {
     if (varied && row[statusCol]) meta.appendChild(el("span", "pill " + lvl, row[statusCol]));
     for (const c of columns) {
       if (["job", "env", "app", statusCol, timeCol].includes(c) || !row[c]) continue;
-      meta.appendChild(el("span", "", `${c}: ${row[c]}`));
+      meta.appendChild(el("span", "", `${colLabel(c)}: ${row[c]}`));
     }
     const inError = lvl === "lvl-bad" || /err|échec|echec|fail/i.test(w.id + " " + w.title);
     // Jobs in error: Analyse only (the log stays in Search a job).
@@ -896,7 +897,7 @@ function onOffLabel(value) {
 }
 function table(columns, rows, ask, askBad, onOff) {
   const box = el("div", "tbl"), t = el("table"), thead = el("thead"), head = el("tr");
-  for (const col of columns) head.appendChild(el("th", "", col));
+  for (const col of columns) head.appendChild(el("th", "", colLabel(col)));
   const statusCol = columns.find((c) => STATUS_COLS.test(c));
   const canAnalyse = columns.includes("job") && statusCol;
   const canLog = columns.includes("job") && hasLog();

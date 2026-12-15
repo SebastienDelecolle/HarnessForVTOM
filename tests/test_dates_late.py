@@ -110,3 +110,13 @@ async def test_diagnose_date_endpoint(tmp_path: Path) -> None:
     assert state.transcript[0]["text"] == "Analyse de la date en retard D_PROD (2026-12-13)"
     assert state.session is not None
     assert "D_PROD" in state.session.agent.transcript.turns[-1].question
+
+
+def test_column_labels() -> None:
+    from harness_for_vtom.widget_builder import PRESETS
+
+    for item in PRESETS:
+        for col in (*item.columns, *item.detail_columns):
+            assert Messages("fr")("dash_col_" + col), col
+    assert Messages("fr")("dash_col_expected") == "Attendue"
+    assert Messages("en")("dash_col_late") == "Days late"
