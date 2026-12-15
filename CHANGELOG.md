@@ -7,6 +7,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Late dates widget (« Dates en retard »): the VTOM dates whose value is before the expected day (from their switch time), with the days late. A click asks the assistant why the date is late, with a prepared question (SPEC §10.16). **Add the recommended widgets** adds it.
 - Proposed corrections: when an answer (an **Analyse** for example) proposes a correction that can be done now, the chat shows it with two buttons, **Corriger** and **Ne rien faire**. **Corriger** asks the assistant to apply it, under the usual guards; both choices write a `fix` audit record (SPEC §10.15).
 - Service mode without token: `hfv web --no-token` or `HFV_WEB_NO_TOKEN=1`. The page opens from any browser of the network; the `Host` and `Origin` checks stay (SPEC §10.13).
 - Watched environments: **Environments** in the dashboard header lists the environments of the server; the ticked ones are saved in `mcp_servers[].environments`. The widgets, alerts and shift report keep only those environments (SPEC §10.14).
