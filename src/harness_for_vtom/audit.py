@@ -23,6 +23,7 @@ Event = Literal[
     "widget_build",
     "dashboard_alert",
     "handover",
+    "fix",
     "error",
     "session_end",
 ]

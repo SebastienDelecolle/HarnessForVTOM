@@ -15,3 +15,7 @@ Rules:
 - **{evidence}**: one log line or fact, quoted, cut to the useful part.
 - **{action}**: at most three short steps. Say if a rerun is safe now.
 - **{confidence}**: high, medium or low, with the reason in five words at most.
+
+If a correction can be done now with the tools, add after the list the line
+[[FIX: the correction in one short imperative sentence, in {language}, with the job path]].
+Do not count this line in the 80 words. Without a safe correction, do not add it.

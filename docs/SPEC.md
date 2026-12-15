@@ -390,7 +390,7 @@ One JSON object per line. Fields:
 | `ts` | ISO 8601 timestamp, UTC |
 | `session_id` | UUID per session |
 | `os_user` | Operating-system user name |
-| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `report_export`, `dashboard_error`, `widget_build`, `dashboard_alert`, `handover`, `error`, `session_end` |
+| `event` | `session_start`, `server_switch`, `llm_request`, `tool_call`, `tool_denied`, `approval`, `context_trim`, `report_export`, `dashboard_error`, `widget_build`, `dashboard_alert`, `handover`, `fix`, `error`, `session_end` |
 | `server_id` | Active server id |
 | `server_mode` | Mode of the active server |
 | `model` | LLM model string |
@@ -593,7 +593,7 @@ The harness compares each widget result with the previous one of the same server
 
 - The button shows on the rows of job lists in error, on the rows in error of a detail list, and on an alert about a new job. `hfv diagnose JOB --env ENV --app APP` does the same in the terminal.
 - The question asks the LLM to read the job, its last log and, if needed, the related objects. It must not change anything. It answers in the interface language in four one-line sections, 80 words at most: probable cause, evidence, proposed action (with "is a rerun safe now"), confidence.
-- The guards (§6) apply to every tool call, as for any question. A proposed action runs only if the operator asks for it afterwards.
+- The guards (§6) apply to every tool call, as for any question. A proposed action runs only if the operator asks for it afterwards, for example with **Fix** (§10.15).
 - The chat shows "Analyse job J of application A in E", not the long question. `POST /api/diagnose {env, app, job}` starts the turn.
 
 ### 10.10 Trends
@@ -652,6 +652,16 @@ The operator chooses the environments that the dashboard watches. The choice is 
 - The change applies at once, without a new session: the conversation stays. The next refresh is the new alert baseline.
 - With a filter, the harness puts `const HFV_ENVS = [...];` before the code of each `vtom_execute` widget and detail query, and keeps only the rows whose `env`, `environment` or `environmentName` is watched (rows without environment stay). The engines starter counts only the watched environments. Agents have no environment: they are not filtered.
 - The alerts and the shift report come from the widgets, so they follow the filter. The job search does not.
+
+### 10.15 Proposed corrections
+
+When an answer proposes a correction on VTOM that the assistant did not make, the chat shows it under the answer with two buttons: **Fix** and **Do nothing** (« Corriger », « Ne rien faire »).
+
+- The system prompt and `prompts/diagnose.md` ask the LLM to end such an answer with one line `[[FIX: correction in one imperative sentence, with the object path]]`, only if the correction can be done now with the tools. The harness removes the line from the answer and from the report (`fixes.py`). `[[FIX: none]]` or no line: no buttons.
+- **Fix** (`POST /api/fix {id, apply: true}`) starts a new turn: the LLM reads the object again, makes the correction if it is still needed, and gives the result. The chat shows « Corriger : … ». The guards (§6) apply as for any question: in supervised mode the call still asks for approval, in read-only mode it is denied.
+- **Do nothing** (`apply: false`) closes the proposal. Both write a `fix` audit record (`decision` `applied` or `skipped`, `fix`).
+- A proposal is answered once (then `404`). A new conversation or a server switch drops the open proposals. **Fix** during an answer gets `409`.
+- In the terminal (`hfv chat`), the line is removed and no button is shown.
 
 ## 11. Quality and release
 

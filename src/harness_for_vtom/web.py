@@ -31,6 +31,7 @@ from . import (
     alerts,
     dashboard,
     diagnosis,
+    fixes,
     handover,
     job_search,
     secret_store,
@@ -106,6 +107,8 @@ class WebState:
     transcript: list[dict[str, Any]] = field(default_factory=list)
     subscribers: set[asyncio.Queue[dict[str, Any]]] = field(default_factory=set)
     approvals: dict[str, asyncio.Future[bool]] = field(default_factory=dict)
+    fixes: dict[str, str] = field(default_factory=dict)
+    """Corrections proposed in the chat and not answered yet, by id (SPEC §10.15)."""
     turn: asyncio.Task[None] | None = None
     switching: bool = False
     """True while a server switch asks the LLM for a summary."""
@@ -421,6 +424,11 @@ class WebState:
         try:
             answer = await self.live.agent.run(text)
             self.publish({"type": "answer", "html": render_markdown(answer)})
+            fix = self.live.agent.last_fix
+            if fix:
+                fix_id = uuid.uuid4().hex
+                self.fixes[fix_id] = fix
+                self.publish({"type": "fix", "id": fix_id, "text": fix})
         except asyncio.CancelledError:
             self.publish({"type": "notice", "text": self.messages("interrupted")})
         except HarnessError as exc:
@@ -431,6 +439,22 @@ class WebState:
             self.turn = None
             self.publish(self.snapshot(), keep=False)
             self.wake_dashboard()  # show the effect of actions at once
+
+    def answer_fix(self, fix_id: str, apply: bool) -> bool:
+        """Fix or Do nothing on a proposed correction. False if it is unknown or answered."""
+        fix = self.fixes.pop(fix_id, None)
+        if fix is None:
+            return False
+        self.publish({"type": "fix_done", "id": fix_id, "applied": apply})
+        if self.session is not None:
+            mcp = self.session.mcp
+            active = mcp.active.config.id if mcp.has_active else None
+            self.session.audit.write(
+                "fix", server_id=active, decision="applied" if apply else "skipped", fix=fix
+            )
+        if apply:
+            self.start_turn(fixes.fix_prompt(fix), fixes.fix_title(fix, self.messages))
+        return True
 
     def cancel_turn(self) -> None:
         for future in list(self.approvals.values()):
@@ -453,6 +477,7 @@ class WebState:
         finally:
             self.switching = False
         self.transcript.clear()
+        self.fixes.clear()
         self.publish({"type": "clear"}, keep=False)
         if result.summary is not None:
             self.publish(
@@ -515,6 +540,7 @@ class WebState:
     def clear(self) -> None:
         self.live.agent.reset()
         self.transcript.clear()
+        self.fixes.clear()
         self.publish({"type": "clear"}, keep=False)
         self.publish({"type": "notice", "text": self.messages("cleared")})
 
@@ -542,6 +568,11 @@ UI_KEYS = (
     "web_deny",
     "web_approved",
     "web_denied",
+    "web_fix_title",
+    "web_fix",
+    "web_fix_skip",
+    "web_fix_done",
+    "web_fix_skipped",
     "web_disconnected",
     "web_busy",
     "web_no_server",
@@ -691,6 +722,19 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
         if future is None or future.done():
             return JSONResponse({"error": "unknown approval"}, status_code=404)
         future.set_result(data.get("approved") is True)
+        return JSONResponse({"ok": True})
+
+    async def fix(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        fix_id, apply = str(data.get("id", "")), data.get("apply") is True
+        if fix_id not in state.fixes:
+            return JSONResponse({"error": "unknown correction"}, status_code=404)
+        if apply and state.busy:
+            return JSONResponse({"error": state.messages("web_busy")}, status_code=409)
+        state.answer_fix(fix_id, apply)
         return JSONResponse({"ok": True})
 
     async def cancel(request: Request) -> Response:
@@ -1256,6 +1300,7 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
             Route("/api/ask", ask, methods=["POST"]),
             Route("/api/diagnose", diagnose, methods=["POST"]),
             Route("/api/approve", approve, methods=["POST"]),
+            Route("/api/fix", fix, methods=["POST"]),
             Route("/api/cancel", cancel, methods=["POST"]),
             Route("/api/command", command, methods=["POST"]),
             Route("/api/export", export),

@@ -7,6 +7,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Proposed corrections: when an answer (an **Analyse** for example) proposes a correction that can be done now, the chat shows it with two buttons, **Corriger** and **Ne rien faire**. **Corriger** asks the assistant to apply it, under the usual guards; both choices write a `fix` audit record (SPEC §10.15).
 - Service mode without token: `hfv web --no-token` or `HFV_WEB_NO_TOKEN=1`. The page opens from any browser of the network; the `Host` and `Origin` checks stay (SPEC §10.13).
 - Watched environments: **Environments** in the dashboard header lists the environments of the server; the ticked ones are saved in `mcp_servers[].environments`. The widgets, alerts and shift report keep only those environments (SPEC §10.14).
 - `Authorization` header: a bare token gets the `Bearer ` scheme. The secret can hold the token alone; a value with a scheme (`Bearer x`, `Basic x`) is sent unchanged.

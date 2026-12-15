@@ -15,6 +15,7 @@ from .audit import AuditLog
 from .config import HarnessConfig, check_env_vars
 from .contract import CLASSIC, CODE_MODE
 from .errors import HarnessError, LLMError
+from .fixes import split_fix
 from .guards import Decision
 from .i18n import Messages
 from .llm import LLMClient, LLMResponse, ToolCall, mcp_tool_to_openai
@@ -109,6 +110,8 @@ class Agent:
         self.history: list[dict[str, Any]] = []
         self.on_tool: ToolCallback | None = None
         self.on_notice: NoticeCallback | None = None
+        self.last_fix: str | None = None
+        """Correction proposed by the last answer and not made (SPEC §10.15)."""
         self.usage = SessionUsage()
         self.transcript = Transcript()
         self._carry_over: tuple[str, str] | None = None
@@ -262,8 +265,9 @@ class Agent:
         self.transcript.turns.append(turn)
         first_turn = not self.history
         user = {"role": "user", "content": self._masker.mask(user_message)}
+        self.last_fix = None
         try:
-            answer = await self._run_turn(state, user)
+            answer, self.last_fix = split_fix(await self._run_turn(state, user))
             turn.answer = answer
             return answer
         except HarnessError as exc:

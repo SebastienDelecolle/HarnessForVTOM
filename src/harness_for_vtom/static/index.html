@@ -375,6 +375,11 @@
   .approval pre { white-space: pre-wrap; margin: 4px 0; background: var(--surface); border-radius: 8px; padding: 8px 10px; font: 12.5px/1.45 var(--mono); }
   .approval .actions { display: flex; gap: 8px; margin-top: 12px; }
   .approval .result { margin-top: 8px; font-weight: 600; font-size: 13px; }
+  .fix { border: 1px solid var(--accent); border-radius: 12px; padding: 10px 14px; }
+  .fix h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; }
+  .fix p { margin: 0; }
+  .fix .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .fix .result { margin-top: 8px; font-weight: 600; font-size: 13px; }
   .thinking { display: flex; gap: 4px; padding: 4px 0; align-items: center; }
   .thinking-text { margin-left: 8px; color: var(--muted); font-size: 12.5px; }
   .thinking i { width: 6px; height: 6px; border-radius: 50%; background: var(--faint); animation: blink 1.2s infinite; }
@@ -763,6 +768,25 @@ function renderApproval(ev) {
   box.appendChild(actions);
   add(box);
   yes.focus();
+}
+
+function renderFix(ev) {
+  const box = el("div", "fix");
+  box.id = "fix-" + ev.id;
+  box.append(el("h3", "", L.web_fix_title), el("p", "", ev.text));
+  const actions = el("div", "actions");
+  const yes = el("button", "btn primary", L.web_fix);
+  const no = el("button", "btn", L.web_fix_skip);
+  yes.type = no.type = "button";
+  const send = async (apply) => {
+    yes.disabled = no.disabled = true;
+    if (!(await post("/api/fix", {id: ev.id, apply}))) yes.disabled = no.disabled = false;
+  };
+  yes.onclick = () => send(true);
+  no.onclick = () => send(false);
+  actions.append(yes, no);
+  box.appendChild(actions);
+  add(box);
 }
 
 // -- dashboard ------------------------------------------------------------------------
@@ -1526,6 +1550,15 @@ function handle(ev) {
       break;
     }
     case "approval": renderApproval(ev); break;
+    case "fix": renderFix(ev); break;
+    case "fix_done": {
+      const box = $("fix-" + ev.id);
+      if (box) {
+        box.querySelector(".actions")?.remove();
+        box.appendChild(el("div", "result", ev.applied ? L.web_fix_done : L.web_fix_skipped));
+      }
+      break;
+    }
     case "approval_done": {
       const box = $("approval-" + ev.id);
       if (box) {
