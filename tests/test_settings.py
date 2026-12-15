@@ -287,6 +287,11 @@ async def test_widget_build_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyP
     assert presets[1]["detail"]["ask_bad"] == "Pourquoi l'agent {agent} est-il en état {status} ?"
     assert [p["detail"]["on_off"] for p in presets[:2]] == [True, True]
     assert presets[2]["id"] == "jobs_error" and presets[2]["detail"] is None
+    assert presets[3]["id"] == "dates_late" and presets[3]["title"] == "Dates en retard"
+    assert presets[3]["ask"] == (
+        "Pourquoi la date {date} est-elle en retard ({value} au lieu de {expected}) ?"
+    )
+    assert "{job}" in presets[2]["ask"]
     records = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
     build = [r for r in records if r["event"] == "widget_build"]
     assert build and build[0]["widget"] == "job_status" and build[0]["server_id"] == "cm"

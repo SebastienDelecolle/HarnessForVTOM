@@ -713,6 +713,28 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
         )
         return JSONResponse({"ok": True})
 
+    async def diagnose_date(request: Request) -> Response:
+        refused = guard(request)
+        if refused is not None:
+            return refused
+        data = await body(request)
+        values = {k: str(data.get(k, "")).strip()[:200] for k in diagnosis.DATE_FIELDS}
+        if not values["date"]:
+            return JSONResponse({"error": "missing date"}, status_code=400)
+        if state.busy:
+            return JSONResponse({"error": state.messages("web_busy")}, status_code=409)
+        try:
+            state.live.mcp.active  # noqa: B018 - raises if no server is active
+        except SetupRequiredError:
+            return JSONResponse({"error": state.messages("web_setup")}, status_code=409)
+        except NoServerError:
+            return JSONResponse({"error": state.messages("web_no_server")}, status_code=409)
+        state.start_turn(
+            diagnosis.diagnose_date_prompt(values, state.messages),
+            diagnosis.diagnose_date_title(values, state.messages),
+        )
+        return JSONResponse({"ok": True})
+
     async def approve(request: Request) -> Response:
         refused = guard(request)
         if refused is not None:
@@ -846,13 +868,18 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
         except KeyError:  # no special question for this preset
             return None
 
+    def preset_ask(preset_id: str) -> str:
+        """The row question of a preset: its own one, or the jobs in error one."""
+        own = "preset_ask_" + preset_id
+        return state.messages(own) if own in EN else state.messages("preset_ask")
+
     def presets() -> list[dict[str, Any]]:
         out = []
         for item in widget_builder.PRESETS:
             widget = widget_builder.preset_widget(
                 item,
                 state.messages("preset_" + item.id),
-                state.messages("preset_ask") if item.ask else None,
+                preset_ask(item.id) if item.ask else None,
                 state.messages("preset_detail_ask_" + item.id) if item.detail_goal else None,
                 detail_ask_bad(item.id) if item.detail_goal else None,
             )
@@ -1299,6 +1326,7 @@ def create_app(state: WebState, *, port: int, extra_hosts: Iterable[str] = ()) -
             Route("/events", events),
             Route("/api/ask", ask, methods=["POST"]),
             Route("/api/diagnose", diagnose, methods=["POST"]),
+            Route("/api/diagnose_date", diagnose_date, methods=["POST"]),
             Route("/api/approve", approve, methods=["POST"]),
             Route("/api/fix", fix, methods=["POST"]),
             Route("/api/cancel", cancel, methods=["POST"]),

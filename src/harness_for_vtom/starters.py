@@ -57,7 +57,55 @@ return a.map((e) => typeof e === "string" ? e : (e && (e.name || e.environment))
   .filter((n) => n).sort();
 """
 
+# Late dates: VTOM gives no late flag, so the code compares the value of each date with
+# the expected day. A date passes to the next day at its switch time (24:00 = midnight):
+# the expected value is the local day of (now - switch time). HFV_NOW: tests only.
+_DATES_LATE = """\
+const watch = typeof HFV_ENVS === "undefined" ? [] : HFV_ENVS;
+const now = typeof HFV_NOW === "undefined" ? new Date() : new Date(HFV_NOW);
+const pad = (n) => String(n).padStart(2, "0");
+const day = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const iso = (v) => {
+  const s = String(v || "");
+  let m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = s.match(/^(\\d{2})\\/(\\d{2})\\/(\\d{4})/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
+};
+const seconds = (t) => {
+  const [h, m, s] = String(t || "24:00:00").split(":").map((x) => Number(x) || 0);
+  return (h * 3600 + m * 60 + s) % 86400;
+};
+const envs = list(await vtom.domain_getEnvironments({}))
+  .map((e) => String(typeof e === "string" ? e : pick(e, "name", "environment")))
+  .filter((n) => n);
+const usedBy = {};
+for (const env of envs) {
+  let linked = [];
+  try { linked = list(await vtom.domain_getEnvironmentLinkedDates({environment: env})); }
+  catch (e) { linked = []; }
+  for (const d of linked) {
+    const name = String(typeof d === "string" ? d : pick(d, "name", "date"));
+    (usedBy[name] = usedBy[name] || []).push(env);
+  }
+}
+const rows = [];
+for (const d of list(await vtom.domain_getDates({}))) {
+  const name = String(pick(d, "name", "date"));
+  const value = iso(pick(d, "value", "currentValue", "date"));
+  if (!name || !value) continue;
+  const where = usedBy[name] || [];
+  if (watch.length && !where.some((e) => watch.includes(e))) continue;
+  const expected = day(new Date(now.getTime() - seconds(pick(d, "switchTime")) * 1000));
+  const late = Math.round((Date.parse(expected) - Date.parse(value)) / 86400000);
+  if (late > 0) rows.push({date: name, env: where.join(", "), value, expected, late,
+    type: String(pick(d, "type", "mode"))});
+}
+return rows.sort((a, b) => b.late - a.late || a.date.localeCompare(b.date));
+"""
+
 STARTERS: dict[str, str] = {
+    "dates_late": _HELPERS + _DATES_LATE,
     "engines": _HELPERS
     + _ENGINES
     + f"""\

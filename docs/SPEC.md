@@ -560,7 +560,7 @@ The **Settings** button opens a panel that edits the whole configuration file.
 
 ### 10.7 Recommended widgets
 
-The harness has three ready-made widgets: engines ON (`ratio`), agents OK (`ratio`), jobs in error (`table` with `ask`). The dashboard shows problems only: no widget for running jobs or for counts per job status (jobs in error already lists them). The query of a widget depends on the VTOM API of the server, so the LLM writes it.
+The harness has four ready-made widgets: engines ON (`ratio`), agents OK (`ratio`), jobs in error (`table` with `ask`), late dates (`table`, §10.16). The dashboard shows problems only: no widget for running jobs or for counts per job status (jobs in error already lists them). The query of a widget depends on the VTOM API of the server, so the LLM writes it.
 
 - **Add the recommended widgets** adds the missing ones to a server, then writes the query of each widget that has an empty `code`, and the `detail` query of engines, agents and jobs per status. **Write with the assistant** does it for one widget, also a custom one (the LLM uses its title and columns).
 - Starter code first (`starters.py`): for engines ON (one engine per environment: `engineStatus` of `monitoring_getEnvironmentStatus`, detail = one row per environment), agents OK (with its detail query), jobs in error, and the three job queries (§10.11), the harness has code that uses the `domain_*` and `monitoring_*` operations of the VTOM API in Code Mode (`monitoring_getDomainJobsStatus`, `monitoring_getAgentsStatus`, `monitoring_getJobLastLog`, `monitoring_getJobLogs`). It accepts several field names. The page puts this code in each empty query and tests it; the LLM writes the query only when the test fails.
@@ -662,6 +662,15 @@ When an answer proposes a correction on VTOM that the assistant did not make, th
 - **Do nothing** (`apply: false`) closes the proposal. Both write a `fix` audit record (`decision` `applied` or `skipped`, `fix`).
 - A proposal is answered once (then `404`). A new conversation or a server switch drops the open proposals. **Fix** during an answer gets `409`.
 - In the terminal (`hfv chat`), the line is removed and no button is shown.
+
+### 10.16 Late dates
+
+The **Late dates** widget (« Dates en retard », preset `dates_late`) lists the VTOM dates whose value is before the expected day.
+
+- VTOM gives no late flag. The starter code reads `domain_getDates` and, for each environment, `domain_getEnvironmentLinkedDates`. A date passes to the next day at its switch time (`24:00:00` = midnight): the expected value is the local day of *now − switch time*, in the time zone of the MCP server. Late = value before expected.
+- Columns: `date`, `env` (environments that use the date), `value`, `expected`, `late` (days), `type` (Auto, Manual). Most late first. Watched environments (§10.14): only the dates linked to a watched environment.
+- A click on a row (a table with the `date` and `expected` columns) starts an analysis with a prepared question (`prompts/diagnose_date.md`, `POST /api/diagnose_date {date, env, value, expected, late}`): the LLM reads the date, then what blocks its switch (Manual date, engine stopped, applications or jobs of the date in error, held, waiting or running). It must not change anything. Same four-line answer as §10.9, with a `[[FIX: …]]` line when a correction can be done now (§10.15). The chat shows « Analyse de la date en retard D (value) ».
+- Alerts: a new late date raises an alert, with the question `preset_ask_dates_late`.
 
 ## 11. Quality and release
 

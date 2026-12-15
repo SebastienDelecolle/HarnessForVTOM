@@ -914,7 +914,7 @@ function table(columns, rows, ask, askBad, onOff) {
         if (shown[col] !== value) pill.title = value;
         td.appendChild(pill);
       }
-      else if (/job|name|nom|app|env|script|engine|agent|host|moteur/i.test(col)) { td.className = "mono"; td.textContent = value; }
+      else if (/job|name|nom|app|env|script|engine|agent|host|moteur|^date$/i.test(col)) { td.className = "mono"; td.textContent = value; }
       else { td.className = "num"; td.textContent = value; }
       tr.appendChild(td);
     }
@@ -927,13 +927,22 @@ function table(columns, rows, ask, askBad, onOff) {
     }
     // An abnormal (red) status takes the askBad question when the widget has one.
     const q = askBad && statusCol && level(row[statusCol] || "") === "lvl-bad" ? askBad : ask;
-    if (q) clickable(tr, () => { closeSheet(); askChat(fmt(q, shown)); });
+    if (isLateDate(columns) && row.date) {
+      tr.className = "ask";
+      clickable(tr, () => { closeSheet(); analyseDate(row); });
+    } else if (q) clickable(tr, () => { closeSheet(); askChat(fmt(q, shown)); });
     tbody.appendChild(tr);
   }
   t.appendChild(tbody); box.appendChild(t);
   return box;
 }
 const SPARK = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>';
+function isLateDate(columns) { return columns.includes("date") && columns.includes("expected"); }
+async function analyseDate(row) {
+  toggleAlerts(false);
+  await post("/api/diagnose_date", {date: row.date, env: row.env || "", value: row.value || "",
+    expected: row.expected || "", late: String(row.late ?? "")});
+}
 function analyseButton(row) {
   const b = el("button", "analyse");
   b.type = "button"; b.title = L.dash_analyse_help;
@@ -1093,7 +1102,7 @@ function widgetPanel(w) {
     }
     c.appendChild(jobs ? jobList(w, rows, columns) : table(columns, rows, w.ask, w.ask_bad, w.on_off));
     if (rows.length < total) c.appendChild(el("div", "hint", fmt(L.dash_rows, {shown: rows.length, total})));
-    else if (w.ask) c.appendChild(el("div", "hint", L.dash_ask_hint));
+    else if (w.ask || isLateDate(columns)) c.appendChild(el("div", "hint", L.dash_ask_hint));
   }
   return c;
 }

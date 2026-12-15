@@ -121,6 +121,18 @@ PRESETS: tuple[Preset, ...] = (
         ask=True,
         alert=True,
     ),
+    Preset(
+        "dates_late",
+        "table",
+        "VTOM dates that are late. One row per date whose value is before the expected "
+        "day, with the keys date (name), env (environments that use it, comma separated), "
+        "value (YYYY-MM-DD), expected (YYYY-MM-DD: the local day of now minus the switch "
+        "time of the date, 24:00 = midnight), late (days, a number > 0), type (Auto or "
+        "Manual). Dates that are not late are not listed.",
+        ("date", "env", "value", "expected", "late", "type"),
+        ask=True,
+        alert=True,
+    ),
 )
 
 
