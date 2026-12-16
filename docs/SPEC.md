@@ -560,7 +560,7 @@ The **Settings** button opens a panel that edits the whole configuration file.
 
 ### 10.7 Recommended widgets
 
-The harness has four ready-made widgets: engines ON (`ratio`), agents OK (`ratio`), jobs in error (`table` with `ask`), late dates (`table`, §10.16). The dashboard shows problems only: no widget for running jobs or for counts per job status (jobs in error already lists them). The query of a widget depends on the VTOM API of the server, so the LLM writes it.
+The harness has five ready-made widgets: engines ON (`ratio`), agents OK (`ratio`), jobs in error (`table` with `ask`), late dates (`table`, §10.16), API token validity (`table`, §10.17). The dashboard shows problems only, except the API tokens, which are all listed with their validity: no widget for running jobs or for counts per job status (jobs in error already lists them). The query of a widget depends on the VTOM API of the server, so the LLM writes it.
 
 - **Add the recommended widgets** adds the missing ones to a server, then writes the query of each widget that has an empty `code`, and the `detail` query of engines, agents and jobs per status. **Write with the assistant** does it for one widget, also a custom one (the LLM uses its title and columns).
 - Starter code first (`starters.py`): for engines ON (one engine per environment: `engineStatus` of `monitoring_getEnvironmentStatus`, detail = one row per environment), agents OK (with its detail query), jobs in error, and the three job queries (§10.11), the harness has code that uses the `domain_*` and `monitoring_*` operations of the VTOM API in Code Mode (`monitoring_getDomainJobsStatus`, `monitoring_getAgentsStatus`, `monitoring_getJobLastLog`, `monitoring_getJobLogs`). It accepts several field names. The page puts this code in each empty query and tests it; the LLM writes the query only when the test fails.
@@ -671,6 +671,17 @@ The **Late dates** widget (« Dates en retard », preset `dates_late`) lists the
 - Columns: `date`, `env` (environments that use the date), `value`, `expected`, `late` (days), `type` (Auto, Manual). Most late first. Watched environments (§10.14): only the dates linked to a watched environment.
 - A click on a row (a table with the `date` and `expected` columns) starts an analysis with a prepared question (`prompts/diagnose_date.md`, `POST /api/diagnose_date {date, env, value, expected, late}`): the LLM reads the date, then what blocks its switch (Manual date, engine stopped, applications or jobs of the date in error, held, waiting or running). It must not change anything. Same four-line answer as §10.9, with a `[[FIX: …]]` line when a correction can be done now (§10.15). The chat shows « Analyse de la date en retard D (value) ».
 - Alerts: a new late date raises an alert, with the question `preset_ask_dates_late`.
+
+### 10.17 API token validity
+
+The **API token validity** widget (« Validité des jetons API », preset `api_tokens`) lists the API tokens of VTOM (`security_getTokens`, `GET /security/3.0/tokens`) with their validity.
+
+- One row per token: `token` (name), `status`, `expires`, `days_left` (days before the expiration date), `activation`. Soonest expiration first; a token without expiration date comes last.
+- Status, computed from the dates in the local time zone of the MCP server: `Disabled` (`enabled` false), `Expired` (expiration date today or before), `Pending` (activation date not reached), `Expires soon` (30 days or less), `Valid`. The page shows them in the interface language (`dash_status_*`): Expired and Disabled in red, Expires soon and Pending in amber, Valid in green.
+- The query never returns the `comment` of a token: an operator may have put a secret there. The API does not give the value of a token.
+- Watched environments (§10.14) do not apply: tokens belong to the whole VTOM server.
+- Alerts (§10.8): `days_left` is not part of the row key (it changes every day), so a token raises an alert when its status changes (Valid → Expires soon → Expired, or Disabled). A new row with the status `Valid` is marked new but raises no alert.
+- A click on a row asks `preset_ask_api_tokens`: what to do before the expiration, read only.
 
 ## 11. Quality and release
 

@@ -133,6 +133,19 @@ PRESETS: tuple[Preset, ...] = (
         ask=True,
         alert=True,
     ),
+    Preset(
+        "api_tokens",
+        "table",
+        "VTOM API tokens (security_getTokens) and their validity. One row per token with "
+        "the keys token (name), status (Disabled, Expired, Expires soon (30 days or less), "
+        "Pending (activation date not reached) or Valid), expires (YYYY-MM-DD), days_left "
+        "(days before the expiration date, a number), activation (YYYY-MM-DD). Never "
+        "return the comment or the value of a token. Rows sorted by days_left, soonest "
+        "first.",
+        ("token", "status", "expires", "days_left", "activation"),
+        ask=True,
+        alert=True,
+    ),
 )
 
 

@@ -104,7 +104,39 @@ for (const d of list(await vtom.domain_getDates({}))) {
 return rows.sort((a, b) => b.late - a.late || a.date.localeCompare(b.date));
 """
 
+# API tokens: validity from the activation and expiration dates (SPEC §10.17). The
+# comment of a token is never returned: it can hold a secret. HFV_NOW: tests only.
+_API_TOKENS = """\
+const now = typeof HFV_NOW === "undefined" ? new Date() : new Date(HFV_NOW);
+const SOON = 30;
+const pad = (n) => String(n).padStart(2, "0");
+const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+const iso = (v) => {
+  const s = String(v || "");
+  let m = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = s.match(/^(\\d{2})\\/(\\d{2})\\/(\\d{4})/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : "";
+};
+const days = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 86400000);
+const rows = list(await vtom.security_getTokens({})).map((t) => {
+  const expires = iso(pick(t, "expirationDate", "expiration", "expires", "endDate"));
+  const activation = iso(pick(t, "activationDate", "activation", "startDate"));
+  const left = expires ? days(expires, today) : "";
+  const enabled = !(t && (t.enabled === false || String(t.enabled) === "false"));
+  const status = !enabled ? "Disabled"
+    : expires && left <= 0 ? "Expired"
+    : activation && days(activation, today) > 0 ? "Pending"
+    : expires && left <= SOON ? "Expires soon"
+    : "Valid";
+  return {token: String(pick(t, "name", "token")), status, expires, days_left: left, activation};
+});
+const order = (r) => r.days_left === "" ? Infinity : r.days_left;
+return rows.sort((a, b) => order(a) - order(b) || a.token.localeCompare(b.token));
+"""
+
 STARTERS: dict[str, str] = {
+    "api_tokens": _HELPERS + _API_TOKENS,
     "dates_late": _HELPERS + _DATES_LATE,
     "engines": _HELPERS
     + _ENGINES

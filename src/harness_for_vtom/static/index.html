@@ -793,11 +793,11 @@ function renderFix(ev) {
 function level(label) {
   const t = String(label).toLowerCase();
   // Anything abnormal is red: tested first, so "not running" or "stopped" never looks normal.
-  if (/(err|ko|fail|abort|échec|echec|\boff\b|down|crash|stop|arr[eê]t|kill|unknown|inconnu|unreach|injoignable|lost|perdu|disconnect|déconnect|deconnect|refus|denied|timeout|not.?run|missing|absent|invalid)/.test(t)) return "lvl-bad";
+  if (/(err|ko|fail|abort|échec|echec|\boff\b|down|crash|stop|arr[eê]t|kill|unknown|inconnu|unreach|injoignable|lost|perdu|disconnect|déconnect|deconnect|refus|denied|timeout|not.?run|missing|absent|invalid|expired|expiré|disabled|désactiv|desactiv)/.test(t)) return "lvl-bad";
   if (/(run|cours|exec|start)/.test(t)) return "lvl-run";
   if (/(hold|susp|pause|bloq)/.test(t)) return "lvl-hold";
-  if (/(wait|attente|warn|pending)/.test(t)) return "lvl-warn";
-  if (/(^ok|ok$|success|termin|finish|done|^on$|\bup\b)/.test(t)) return "lvl-ok";
+  if (/(wait|attente|warn|pending|soon|bientôt)/.test(t)) return "lvl-warn";
+  if (/(^ok|ok$|success|termin|finish|done|^on$|\bup\b|^valid)/.test(t)) return "lvl-ok";
   return "lvl-none";
 }
 function num(n) { return Number.isInteger(n) ? n.toLocaleString() : Number(n).toFixed(1); }
@@ -853,6 +853,8 @@ function clickable(node, action) {
 const TIME_COLS = /^(since|start|started|end|date|time|heure|début|debut|depuis|last|updated)/i;
 const STATUS_COLS = /status|statut|state|état|etat/i;
 function colLabel(col) { return L["dash_col_" + String(col).toLowerCase()] || col; }
+// A status with a label in the interface language (API tokens: Valid, Expires soon...).
+function statusLabel(value) { return L["dash_status_" + String(value).toLowerCase().replace(/\s+/g, "_")] || value; }
 function isJobList(columns) { return columns.includes("job"); }
 function jobList(w, rows, columns) {
   const list = el("ul", "jobs");
@@ -906,7 +908,8 @@ function table(columns, rows, ask, askBad, onOff) {
   const tbody = el("tbody");
   for (const row of rows) {
     const tr = el("tr", ask ? "ask" : "");
-    const shown = onOff && statusCol ? {...row, [statusCol]: onOffLabel(row[statusCol] ?? "")} : row;
+    const shown = !statusCol ? row
+      : {...row, [statusCol]: (onOff ? onOffLabel : statusLabel)(row[statusCol] ?? "")};
     for (const col of columns) {
       const value = row[col] ?? "";
       const td = el("td");
@@ -915,7 +918,7 @@ function table(columns, rows, ask, askBad, onOff) {
         if (shown[col] !== value) pill.title = value;
         td.appendChild(pill);
       }
-      else if (/job|name|nom|app|env|script|engine|agent|host|moteur|^date$/i.test(col)) { td.className = "mono"; td.textContent = value; }
+      else if (/job|name|nom|app|env|script|engine|agent|host|moteur|token|^date$/i.test(col)) { td.className = "mono"; td.textContent = value; }
       else { td.className = "num"; td.textContent = value; }
       tr.appendChild(td);
     }

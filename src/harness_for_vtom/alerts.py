@@ -20,16 +20,18 @@ from .i18n import Messages
 KEY_COLUMNS = ("env", "app", "job")
 """A job row is identified by these keys, not by its times or status text."""
 TIME_COLUMN = re.compile(
-    r"^(since|start|started|end|date|time|heure|début|debut|depuis|last|updated|duration)",
+    r"^(since|start|started|end|date|time|heure|début|debut|depuis|last|updated|duration|days)",
     re.IGNORECASE,
 )
 BAD_LABEL = re.compile(
     r"err|ko|fail|abort|échec|echec|\boff\b|down|crash|stop|arr[eê]t|kill|unknown|inconnu"
     r"|unreach|injoignable|lost|perdu|disconnect|déconnect|deconnect|refus|denied|timeout"
-    r"|not.?run|missing|absent|invalid",
+    r"|not.?run|missing|absent|invalid|expired|expiré|disabled|désactiv|desactiv",
     re.IGNORECASE,
 )
 """Abnormal status labels, shown in red in the page (same list as level() in index.html)."""
+GOOD_LABEL = re.compile(r"^(valid|valide|ok)$", re.IGNORECASE)
+"""A new table row with this status is normal (a new valid API token): no alert."""
 MAX_LISTED = 3
 """Objects named in the alert text. The others are counted."""
 
@@ -95,9 +97,10 @@ def compare(
         return [], new_rows
     title = widget.title
     if widget.kind == "table":
-        if not new_rows:
-            return [], new_rows
         rows = [current["data"]["rows"][i] for i in new_rows]
+        rows = [r for r in rows if not GOOD_LABEL.match(str(r.get("status", "")).strip())]
+        if not rows:
+            return [], new_rows
         names = ", ".join(row_label(r) for r in rows[:MAX_LISTED])
         if len(rows) > MAX_LISTED:
             names += " " + messages("alert_more", count=len(rows) - MAX_LISTED)

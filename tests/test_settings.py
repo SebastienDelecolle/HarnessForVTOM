@@ -292,6 +292,9 @@ async def test_widget_build_endpoint(tmp_path: Path, monkeypatch: pytest.MonkeyP
         "Pourquoi la date {date} est-elle en retard ({value} au lieu de {expected}) ?"
     )
     assert "{job}" in presets[2]["ask"]
+    assert presets[4]["id"] == "api_tokens"
+    assert presets[4]["title"] == "Validité des jetons API"
+    assert "{token}" in presets[4]["ask"] and "{expires}" in presets[4]["ask"]
     records = [json.loads(x) for x in (tmp_path / "audit.jsonl").read_text().splitlines()]
     build = [r for r in records if r["event"] == "widget_build"]
     assert build and build[0]["widget"] == "job_status" and build[0]["server_id"] == "cm"
