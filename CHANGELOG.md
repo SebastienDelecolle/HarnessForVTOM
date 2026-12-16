@@ -7,6 +7,7 @@ The project uses [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- API token validity widget (« Validité des jetons API »): the VTOM API tokens with their expiration date, the days left and a status (Valid, Expires soon at 30 days, Expired, Disabled, Not active yet). An alert when a token changes status. The comment of a token is never shown (SPEC §10.17). **Add the recommended widgets** adds it.
 - Late dates widget (« Dates en retard »): the VTOM dates whose value is before the expected day (from their switch time), with the days late. A click asks the assistant why the date is late, with a prepared question (SPEC §10.16). **Add the recommended widgets** adds it.
 - Proposed corrections: when an answer (an **Analyse** for example) proposes a correction that can be done now, the chat shows it with two buttons, **Corriger** and **Ne rien faire**. **Corriger** asks the assistant to apply it, under the usual guards; both choices write a `fix` audit record (SPEC §10.15).
 - Service mode without token: `hfv web --no-token` or `HFV_WEB_NO_TOKEN=1`. The page opens from any browser of the network; the `Host` and `Origin` checks stay (SPEC §10.13).
